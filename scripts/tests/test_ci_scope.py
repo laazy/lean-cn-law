@@ -325,12 +325,20 @@ class WorkflowTests(unittest.TestCase):
                             job.index("python3 scripts/"))
             self.assertIn(f"run_ci_workers.py {lane} ", job)
 
-        audit_steps = [
-            step for step in national.split("      - name:")
-            if re.search(r"(?m)^        run: python3 scripts/verify_all\.py --stage norm-verify\s*$", step)
-        ]
-        self.assertEqual(len(audit_steps), 1)
-        self.assertRegex(audit_steps[0], r"(?m)^        if: steps\.changes\.outputs\.docs_only != 'true'\s*$")
+        # The audits share the primary Lake tree. Both must pass before a
+        # cache save, even when the parallel regression workers all pass.
+        audit = "python3 scripts/verify_all.py --stage norm-verify"
+        self.assertEqual(workflow.count(audit), 1)
+        step = next(s for s in national.split("      - name:") if audit in s)
+        self.assertRegex(step, r"(?m)^        if: steps\.changes\.outputs\.docs_only != 'true'\s*$")
+        self.assertNotIn("continue-on-error", step)
+        self.assertEqual([line.strip() for line in step.split("run: |\n", 1)[1].strip().splitlines()], [
+            "python3 scripts/verification/run_ci_workers.py national <<'CHECKS'",
+            "python3 scripts/verify_all.py --stage national",
+            audit,
+            "CHECKS",
+        ])
+        self.assertLess(national.index(audit), national.index("actions/cache/save@"))
         for step in (core + national).split("      - name:"):
             if any(key in step for key in ("elan", "actions/cache", "lake_cache_key", "--stage core-proofs",
                                            "--stage departments", "--stage national", "check_semantics_conformance")):

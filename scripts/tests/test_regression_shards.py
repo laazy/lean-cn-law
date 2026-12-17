@@ -101,7 +101,8 @@ class RegressionShardTests(unittest.TestCase):
             self.assertEqual(len(groups), count)
             self.assertCountEqual([name for group in groups for name in group],
                                   ["probes", "replays", "corpus", "other"])
-            for name, identifier in (("probes", runner.PROBE_CLASS), ("replays", "test_review_followup.T"),
+            for name, identifier in (("probes", runner.PROBE_CLASS), ("probes", "test_repo_infra.T"),
+                                     ("replays", "test_review_followup.T"),
                                      ("corpus", "test_sweep_sources.T"), ("other", "test_future_cases.T")):
                 case = unittest.FunctionTestCase(lambda: None)
                 case.id = lambda: f"{identifier}.test_case"

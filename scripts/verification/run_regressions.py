@@ -132,6 +132,10 @@ def case_group(case):
     cls, _, method = name.rpartition(".")
     if cls == PROBE_CLASS:
         return "replays" if method in REPLAY_PROBES else "probes"
+    # Run the repository-wide ledger and Git checks alongside the corpus
+    # scans on a separate worker, without changing their shard or runner.
+    if module == "test_repo_infra":
+        return "probes"
     if module in REPLAY_MODULES:
         return "replays"
     if module in CORPUS_MODULES:

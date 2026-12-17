@@ -157,6 +157,9 @@ jobs:
           key=$(python3 scripts/verification/lake_cache_key.py)
           printf 'key=%s\n' "$key" >> "$GITHUB_OUTPUT"
 
+      # Actions tries branch-local prefixes before any default-branch key.
+      # Search the main-only writer's namespace in a separate request so an
+      # old PR or sync-branch cache cannot hide a newer main build.
       - name: Cache Lake build artifacts
         if: steps.changes.outputs.docs_only != 'true'
         id: core-cache
@@ -165,9 +168,20 @@ jobs:
           PATH: ${{ steps.decoder.outputs.path }}
         with:
           path: .lake/build
-          key: lake-${{ runner.os }}-v2-${{ steps.lake-key.outputs.key }}
-          restore-keys: |
-            lake-${{ runner.os }}-v2-
+          key: lake-${{ runner.os }}-v2-main-${{ steps.lake-key.outputs.key }}
+          restore-keys: lake-${{ runner.os }}-v2-main-
+
+      # A prefix hit also sets cache-matched-key. Download at most one
+      # archive, including during rollout before the first save on main.
+      - name: Restore Lake artifacts from earlier core caches on a miss
+        if: steps.changes.outputs.docs_only != 'true' && steps.core-cache.outputs.cache-primary-key != '' && steps.core-cache.outputs.cache-matched-key == ''
+        uses: actions/cache/restore@v5
+        env:
+          PATH: ${{ steps.decoder.outputs.path }}
+        with:
+          path: .lake/build
+          key: ${{ steps.core-cache.outputs.cache-primary-key }}
+          restore-keys: lake-${{ runner.os }}-v2-
 
       - name: Determine bounded transition for new NormVerify gates
         id: normverify-transition
@@ -337,6 +351,15 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain | tr -d '\r\n')"
 
+      # Track the core imports of the independent audit without saving
+      # another national archive for unrelated changes to the core library.
+      - name: Compute National Lake cache input key
+        if: steps.changes.outputs.docs_only != 'true'
+        id: lake-key
+        run: |
+          key=$(python3 scripts/verification/lake_cache_key.py --national)
+          printf 'key=%s\n' "$key" >> "$GITHUB_OUTPUT"
+
       - name: Cache National Lake build artifacts
         if: steps.changes.outputs.docs_only != 'true'
         id: national-cache
@@ -345,15 +368,27 @@ jobs:
           PATH: ${{ steps.decoder.outputs.path }}
         with:
           path: .lake/build
-          key: lake-national-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'CnLaw/Kernel/**/*.lean', 'CnLawNormVerify/**/*.lean', 'CnLaw/Semantics/Shared/*.lean', 'CnLaw/Semantics/Constitution/Editions.lean', 'CnLaw/Generated/*.lean', 'CnLaw/Generated/Constitutional/LegislationLaw2015.lean', 'CnLaw/Generated/Social/LaborContractLaw2007.lean', 'CnLaw/Semantics/Administrative/CivilAirDefense/Liability.lean', 'CnLawNational/**/*.lean', 'CnLawNational.lean') }}
-          restore-keys: |
-            lake-national-${{ runner.os }}-
+          key: lake-national-${{ runner.os }}-main-${{ steps.lake-key.outputs.key }}
+          restore-keys: lake-national-${{ runner.os }}-main-
 
-      - name: National proofs, axiom audit and regression shards 1 and 3
+      - name: Restore Lake artifacts from earlier national caches on a miss
+        if: steps.changes.outputs.docs_only != 'true' && steps.national-cache.outputs.cache-primary-key != '' && steps.national-cache.outputs.cache-matched-key == ''
+        uses: actions/cache/restore@v5
+        env:
+          PATH: ${{ steps.decoder.outputs.path }}
+        with:
+          path: .lake/build
+          key: ${{ steps.national-cache.outputs.cache-primary-key }}
+          restore-keys: lake-national-${{ runner.os }}-
+
+      # The two audits share one build tree. Finish both before saving it
+      # on main, while the regression workers use their private copies.
+      - name: National proofs, axiom audits for national and NormVerify, and regression shards 1 and 3
         if: steps.changes.outputs.docs_only != 'true'
         run: |
           python3 scripts/verification/run_ci_workers.py national <<'CHECKS'
           python3 scripts/verify_all.py --stage national
+          python3 scripts/verify_all.py --stage norm-verify
           CHECKS
 
       - name: Warm National Lake dependencies for isolated PR workers
@@ -373,10 +408,6 @@ jobs:
         with:
           path: .lake/build
           key: ${{ steps.national-cache.outputs.cache-primary-key }}
-
-      - name: Verify Lean object inventory & CnLawNormVerify axiom audit
-        if: steps.changes.outputs.docs_only != 'true'
-        run: python3 scripts/verify_all.py --stage norm-verify
 
   report-sync-results:
     # Rulesets ignore workflow_dispatch job checks. Report their actual results
