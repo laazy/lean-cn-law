@@ -136,7 +136,9 @@ private def compareIntroduction [DecidableEq α] (model : LegalModel (List α))
   return rows.all (fun r => r.who == projection.actor && r.kind == relationKind projection.relation) &&
     decide (values.Perm model.expected)
 
-def introductionVerified [DecidableEq α] (model : LegalModel (List α))
+-- Generated drivers invoke these entry points with hundreds of distinct
+-- DecidableEq instances. Compile each body once for the interpreter.
+@[nospecialize] def introductionVerified [DecidableEq α] (model : LegalModel (List α))
     (projection : LegalModel.EnumerationProjection model) (snapshot : Snapshot) : Bool :=
   projection.introductionSuffix.isSome &&
     (introductionRows model snapshot >>= compareIntroduction model projection) == some true
@@ -157,7 +159,7 @@ private def introductionRegressions [DecidableEq α] (model : LegalModel (List �
 
 /-- 独立抽取回归。语句改写和主体反例由类型化专题描述供给；
 额外不受支持的范围、缺失前提和缺失快照统一检查。 -/
-def enumerationProjectionRegressions [DecidableEq α] (model : LegalModel (List α))
+@[nospecialize] def enumerationProjectionRegressions [DecidableEq α] (model : LegalModel (List α))
     (projection : LegalModel.EnumerationProjection model) (snapshot : Snapshot) : List Bool :=
   if projection.introductionSuffix.isSome then introductionRegressions model projection snapshot else
   let kind := relationKind projection.relation
@@ -215,7 +217,7 @@ def compareOrganizationActor [DecidableEq α] (expected : α)
 
 /-- 自动装配实际主法源对应的主体名称映射检查；不把被设立或提及的机关
 误作主体。真实版本和完整引句由独立 Lookup 确定。 -/
-def organizationActorRegressions [DecidableEq α] (model : LegalModel α)
+@[nospecialize] def organizationActorRegressions [DecidableEq α] (model : LegalModel α)
     (mapping : CnLaw.Organization.IdentityNames model) (snapshot : Snapshot) : List Bool :=
   let terms := mapping.names.map (fun name => (name, model.expected))
   let row := (lookup model.provision snapshot).decode fun rows =>
@@ -312,7 +314,7 @@ inductive ProjectionDiagnosis where
   | agrees
   deriving DecidableEq, Repr
 
-def enumerationDiagnosis [DecidableEq α] (model : LegalModel (List α))
+@[nospecialize] def enumerationDiagnosis [DecidableEq α] (model : LegalModel (List α))
     (projection : LegalModel.EnumerationProjection model) (snapshot : Snapshot) : ProjectionDiagnosis :=
   if ((lookup model.provision snapshot).decode some).isNone then .sourceUnavailable
   else if projection.introductionSuffix.isSome then
@@ -333,7 +335,7 @@ def enumerationDiagnosis [DecidableEq α] (model : LegalModel (List α))
           | some false => .structuredDivergence
           | none => .structuredUndetermined
 
-def subjectDiagnosis [DecidableEq α] (model : LegalModel α)
+@[nospecialize] def subjectDiagnosis [DecidableEq α] (model : LegalModel α)
     (mapping : CnLaw.Organization.IdentityNames model) (snapshot : Snapshot) : ProjectionDiagnosis :=
   match (lookup model.provision snapshot).decode some with
   | none => .sourceUnavailable
@@ -380,7 +382,7 @@ def quotationEvidence (source : SourceText) (snapshot : Snapshot) : List RecordE
 
 /-- 仅当真实结构化输入及引文都与声明的投影一致，才记录其实际范围。
 同款其他记录不会因为共用引文而自动取得此标记。 -/
-def enumerationEvidence [DecidableEq α] (model : LegalModel (List α))
+@[nospecialize] def enumerationEvidence [DecidableEq α] (model : LegalModel (List α))
     (projection : LegalModel.EnumerationProjection model) (snapshot : Snapshot) : List RecordEvidence :=
   let checked := do
     guard projection.introductionSuffix.isNone
@@ -392,7 +394,7 @@ def enumerationEvidence [DecidableEq α] (model : LegalModel (List α))
     return (⟨model.provision,r,.enumeration⟩ : RecordEvidence)
   checked.toList
 
-def subjectEvidence [DecidableEq α] (model : LegalModel α)
+@[nospecialize] def subjectEvidence [DecidableEq α] (model : LegalModel α)
     (mapping : CnLaw.Organization.IdentityNames model) (snapshot : Snapshot) : List RecordEvidence :=
   let checked := do
     guard mapping.sourceSubject
@@ -428,8 +430,8 @@ private def evidenceAt (item : Item) (record : Norm) (snapshot : Snapshot)
 未知历史版不构造空通过结果。 -/
 def articleRecordCoverage (snapshot : Snapshot) (article : ArticleId)
     (evidence : List RecordEvidence) : List RecordCoverageRow :=
-  (snapshot.items.filter (fun i => i.loc.valid && i.loc.sec.lawId == snapshot.law &&
-    i.loc.sec.articleId == article)).flatMap fun item =>
+  (snapshot.items.filter (fun i => i.loc.sec.articleId == article &&
+    i.loc.sec.lawId == snapshot.law && i.loc.valid)).flatMap fun item =>
       if !item.read then [⟨item.loc.path,"",.unread⟩]
       else if item.rules.isEmpty then [⟨item.loc.path,"",.emptyExtraction⟩]
       else item.rules.map fun record =>
@@ -445,9 +447,8 @@ def articleRecordCoverage (snapshot : Snapshot) (article : ArticleId)
 def RecordCoverageRow.structuredEvidence? (row : RecordCoverageRow) (snapshot : Snapshot)
     (article : ArticleId) : Option Norm := do
   guard (!row.quote.isEmpty)
-  let matched := (snapshot.items.filter (fun item => item.read && item.loc.valid &&
-    item.loc.sec.lawId == snapshot.law && item.loc.sec.articleId == article &&
-    item.loc.path == row.path)).flatMap (fun item => item.rules.filter (fun r => r.quote == row.quote))
+  let matched := (snapshot.items.filter (fun item => item.read && item.loc.sec.articleId == article &&
+    item.loc.path == row.path && item.loc.sec.lawId == snapshot.law && item.loc.valid)).flatMap (fun item => item.rules.filter (fun r => r.quote == row.quote))
   let [record] := matched | none
   return record
 

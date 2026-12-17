@@ -20,6 +20,14 @@ import national_batch_audit as nba  # noqa: E402
 
 
 class StaticProofTests(unittest.TestCase):
+    def test_theorem_block_cache_preserves_doc_changes_and_isolates_results(self):
+        source = "/-- First -/ theorem proof : True := trivial\n"
+        rows = bdl._extract_theorem_blocks(source)
+        self.assertEqual(rows[0][2], "First")
+        rows.clear()
+        self.assertEqual(bdl._extract_theorem_blocks(source)[0][2], "First")
+        self.assertEqual(bdl._extract_theorem_blocks(source.replace("First", "Other"))[0][2], "Other")
+
     def test_proof_linkage(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

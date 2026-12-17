@@ -118,7 +118,7 @@ _LEAN_IDENT_PART = r"(?:«[^»\n]+»|[^\s:({\[⦃.]+)"
 _LEAN_IDENT_PATH = rf"{_LEAN_IDENT_PART}(?:\.{_LEAN_IDENT_PART})*"
 AUDIT_DIRECTIVE_RE = re.compile(rf"^\s*#print\s+axioms\s+({_LEAN_IDENT_PATH})\s*$")
 _LEAN_SCAN_RE = re.compile(
-    r"(?:^|\n)[ \t]*(?:"
+    r"\n[ \t]*(?:"
     rf"(?P<ns>namespace)[ \t]+(?P<ns_name>{_LEAN_IDENT_PATH})"
     rf"|(?P<sec>section)(?:[ \t]+(?P<sec_name>{_LEAN_IDENT_PATH}))?(?=[ \t]*(?:\n|$))"
     r"|(?P<mut>mutual)(?=[ \t]*(?:\n|$))"
@@ -412,6 +412,10 @@ def scan_public_theorems_in_source(
     source: str, *, lines: dict[str, int] | None = None, continued_lines: dict[int, int | None] | None = None,
 ) -> list[str]:
     """Extract canonical names of explicit non-private `theorem` declarations from Lean source."""
+    # Tokens are separated by whitespace or quotes when comments and strings
+    # are removed. No explicit theorem can appear without this literal.
+    if continued_lines is None and "theorem" not in source:
+        return []
     cache = _theorem_cache.get() if lines is None and continued_lines is None else None
     if cache is not None and source in cache:
         return list(cache[source])
@@ -420,7 +424,10 @@ def scan_public_theorems_in_source(
     ns_parts: list[str] = []
     out: list[str] = []
 
-    line_start = 0
+    # A literal newline prefix lets the regex skip straight to the next
+    # candidate line, including the first one. Ignore the prefix in offsets.
+    cleaned = "\n" + cleaned
+    line_start = 1
     line_number = 1
     for m in _LEAN_SCAN_RE.finditer(cleaned):
         if m.group("ns"):

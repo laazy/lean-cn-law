@@ -38,6 +38,7 @@ import re
 import sys
 from collections import Counter
 from fractions import Fraction
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote as url_quote
@@ -764,12 +765,18 @@ def _read_block_comment(lines: list[str], index: int, part: str) -> tuple[int, s
 
 def _extract_theorem_blocks(source: str) -> list[tuple[str, str, str, str]]:
     """Return list of (canonical_name, short_name, immediate_docstring, nearest_section_doc) for public theorems."""
-    normalized = source.replace("\r\n", "\n")
+    return list(_theorem_blocks(source.replace("\r\n", "\n")))
+
+
+# A renderer can assemble multiple independent ledgers in the same process.
+# Key on the entire source (including comments) and keep only immutable rows.
+@lru_cache(maxsize=2048)
+def _theorem_blocks(normalized: str) -> tuple[tuple[str, str, str, str], ...]:
     declarations: dict[str, int] = {}
     continued_lines: dict[int, int | None] = {}
     sync_registry.scan_public_theorems_in_source(normalized, lines=declarations, continued_lines=continued_lines)
     if not declarations:
-        return []
+        return ()
     names_by_line = {line: name for name, line in declarations.items()}
 
     documents: dict[str, tuple[str, str]] = {}
@@ -797,10 +804,10 @@ def _extract_theorem_blocks(source: str) -> list[tuple[str, str, str, str]]:
         elif blank or _DOC_CONSUMER_RE.match(s):
             pending_doc = ""
         i += 1
-    return [
+    return tuple(
         (name, name.rsplit(".", 1)[-1], *documents.get(name, ("", "")))
         for name in declarations
-    ]
+    )
 
 
 def _deep_semantics_topic_group(

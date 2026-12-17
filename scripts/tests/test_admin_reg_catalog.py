@@ -538,6 +538,18 @@ class CommittedArtifactsOfflineTests(unittest.TestCase):
             first["official_match"], second["official_match"] = second["official_match"], first["official_match"]
             check_rejected("official_match")
 
+    def test_repeated_checks_read_current_lock_bytes_and_return_fresh_records(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = Path(tmp) / "lock.json"
+            raw = arc.LOCK_PATH.read_bytes()
+            lock.write_bytes(raw)
+            first = arc.verify_committed_artifacts(lock_path=lock)
+            first["instruments"].clear()
+            self.assertTrue(arc.verify_committed_artifacts(lock_path=lock)["instruments"])
+            lock.write_bytes(raw + b"\n")
+            with self.assertRaisesRegex(ValueError, "formatting differs"):
+                arc.verify_committed_artifacts(lock_path=lock)
+
     def test_committed_moj_lockfile_and_errata_report_valid(self) -> None:
         lock = arc.verify_committed_artifacts()
         c = lock["counts"]

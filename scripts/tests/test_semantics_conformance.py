@@ -13,6 +13,12 @@ ROOT = Path(__file__).resolve().parents[2]
 MODULE = "CnLaw.Semantics.Shared.ArchitectureTestFixture"
 
 
+ATTRIBUTES_HEADER = "import CnLaw.Kernel.LegalModel.Attributes\n"
+FIXTURE_HEADER = ATTRIBUTES_HEADER + """import CnLaw.Semantics.Shared.ActionVocabulary
+import CnLaw.Generated.ValidityEvents
+"""
+
+
 class ConformanceTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -22,6 +28,43 @@ class ConformanceTest(unittest.TestCase):
         cls.lean_path = subprocess.check_output(
             ["lake", "env", sys.executable, "-c", "import os; print(os.environ.get('LEAN_PATH', ''))"],
             cwd=ROOT, text=True).strip()
+
+        cls.headers = {}
+        cls.catalogs = {}
+
+    @classmethod
+    def header_args(cls, imports):
+        # Never snapshot fixture bodies, imports of other temporary modules
+        # or the audit driver, which must import a new .olean each time.
+        if sys.platform != "linux" or os.environ.get("CNLAW_TEST_LEAN_HEADER") != "1":
+            return []
+        if imports not in (ATTRIBUTES_HEADER, FIXTURE_HEADER,
+                           FIXTURE_HEADER + "import CnLaw.Generated.EditionHistory\n"):
+            return []
+        if imports not in cls.headers:
+            directory = cls.enterClassContext(tempfile.TemporaryDirectory())
+            header = Path(directory) / "fixture.header"
+            subprocess.run(["lean", f"--incr-header-save={header}", "--stdin"],
+                           cwd=ROOT, env={**os.environ, "LEAN_PATH": cls.lean_path},
+                           check=True, input=imports, text=True, encoding="utf-8")
+            cls.headers[imports] = header
+        return [f"--incr-load={cls.headers[imports]}"]
+
+    @classmethod
+    def catalog_module(cls, literal):
+        # Strict and advisory drivers repeatedly elaborate the same list of
+        # registered IDs and titles. Only share this exact input, never a
+        # model, audit invocation or result.
+        if literal not in cls.catalogs:
+            root = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
+            source = root / "AuditCatalog.lean"
+            source.write_text(f"def AuditCatalog.entries : List (String × String) := {literal}\n",
+                              encoding="utf-8")
+            target = source.with_suffix(".olean")
+            subprocess.run(["lean", "--root=" + str(root), "-o", str(target), str(source)],
+                           cwd=ROOT, env={**os.environ, "LEAN_PATH": cls.lean_path}, check=True)
+            cls.catalogs[literal] = target
+        return cls.catalogs[literal]
 
     def audit(self, body, discover=False, strict_validity=False, extra_modules=(), structures=None, complete_sources=None, new_gate_advisory=False, registered_catalog=None, anti_bypass_advisory=False):
         with tempfile.TemporaryDirectory() as tmp:
@@ -53,15 +96,22 @@ class ConformanceTest(unittest.TestCase):
             while body.startswith("import "):
                 line, _, body = body.partition("\n")
                 user_imports.append(line + "\n")
-            source.write_text("import CnLaw.Kernel.LegalModel.Attributes\nimport CnLaw.Semantics.Shared.ActionVocabulary\nimport CnLaw.Generated.ValidityEvents\n" + "".join(user_imports) + "open CnLaw\n" + body, encoding="utf-8")
-            subprocess.run(["lean", "--root=" + tmp, "-o", str(source.with_suffix(".olean")), str(source)],
+            imports = FIXTURE_HEADER + "".join(user_imports)
+            source.write_text(imports + "open CnLaw\n" + body, encoding="utf-8")
+            header_args = [] if extra_modules else self.header_args(imports)
+            subprocess.run(["lean", *header_args, "--root=" + tmp, "-o", str(source.with_suffix(".olean")), str(source)],
                            cwd=ROOT, env={**os.environ, "LEAN_PATH": self.lean_path},
                            check=True, capture_output=True, text=True, encoding="utf-8")
             driver = root / "Audit.lean"
+            catalog_import = ""
+            if registered_catalog is not None and os.environ.get("CNLAW_TEST_LEAN_HEADER") == "1":
+                shutil.copy2(self.catalog_module(registered_catalog), root / "AuditCatalog.olean")
+                catalog_import = "import AuditCatalog\n"
+                registered_catalog = "AuditCatalog.entries"
             driver.write_text("import " + MODULE + "\n" +
                               "import CnLawNormVerify.Discovery\n#eval discoverNormVerify\n" if discover else
                               "import " + MODULE + "\n" +
-                              "import CnLawNormVerify.Conformance\n" +
+                              "import CnLawNormVerify.Conformance\n" + catalog_import +
                               f'\n#eval auditSemantics ["{MODULE}"] {json.dumps(str(root.as_posix()))}' + (" true true" if strict_validity else " false false" if structures is not None else "")
                               + (" " + structures if structures is not None else "")
                               + (" " + complete_sources if complete_sources is not None else "")
@@ -72,6 +122,23 @@ class ConformanceTest(unittest.TestCase):
             env["LEAN_PATH"] = tmp + os.pathsep + self.lean_path
             return subprocess.run(["lean", str(driver)], cwd=ROOT, env=env,
                                   capture_output=True, text=True, encoding="utf-8")
+
+    def test_printed_items_keep_exact_delimiters_and_reject_combined_quotations(self):
+        source = """import CnLawNormVerify.Comparison
+open NormSemanticsPilot
+#guard singlePrintedItem? "（一）例（备注）" == some 1
+#guard singlePrintedItem? "(十)例" == some 10
+#guard singlePrintedItem? "（十一）例" == some 11
+#guard singlePrintedItem? "(九十九)例" == some 99
+#guard printedItemOrdinal? "（二）例(九十九)例" == some 2
+#guard singlePrintedItem? "（二）例(九十九)例" == none
+#guard singlePrintedItem? "(十)例（十一）例" == none
+#guard singlePrintedItem? "（一百）例" == none
+#guard singlePrintedItem? "（一)例" == none
+#guard singlePrintedItem? " （一）例" == none
+"""
+        subprocess.run(["lean", "--stdin"], cwd=ROOT, input=source, text=True, encoding="utf-8",
+                       env={**os.environ, "LEAN_PATH": self.lean_path}, check=True)
 
     def test_normverify_deferral_is_compiled_request_not_approval(self):
         source = """
@@ -503,6 +570,22 @@ namespace Probe
         self.assertNotEqual(bad.returncode, 0)
         self.assertIn("Office.removed: missing source-bound enumeration constructor mapping", bad.stdout)
 
+    def test_discovery_retains_every_source_and_model_across_batch_boundaries(self):
+        body = "".join(f"""
+@[legal_source] def evidence{i} : LawSource.SourceText :=
+  ⟨⟨.registered "fixture", "v1", (.ordinary {i}), "1"⟩, "quote {i}"⟩
+@[legal_model] def reading{i} : LegalModel Nat :=
+  ⟨{{ source := evidence{i}, methods := [.literal], conclusion := "fixture", scopeNote := "fixture" }}, {i}⟩
+""" for i in range(1, 66))
+        result = self.audit(body, discover=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        rows = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+        for kind, prefix in (("source", "evidence"), ("value", "reading")):
+            self.assertCountEqual(
+                [(row["declaration"], row["quotation"]) for row in rows if row["kind"] == kind],
+                [(f"{prefix}{i}", f"quote {i}") for i in range(1, 66)],
+            )
+
     def test_discovery_recognizes_aliased_model_and_mapping(self):
         body = """
 @[legal_auxiliary "type alias"] abbrev Values := List Nat
@@ -759,7 +842,8 @@ def unclassified : LegalModel Nat :=
                 path = root.joinpath(*module.split(".")).with_suffix(".lean")
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(body, encoding="utf-8")
-                compiled = subprocess.run(["lean", "--root=" + tmp, "-o", str(path.with_suffix(".olean")), str(path)],
+                header = self.header_args(ATTRIBUTES_HEADER) if body.startswith(ATTRIBUTES_HEADER + "open ") else []
+                compiled = subprocess.run(["lean", *header, "--root=" + tmp, "-o", str(path.with_suffix(".olean")), str(path)],
                                           cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8")
                 self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
             results = []

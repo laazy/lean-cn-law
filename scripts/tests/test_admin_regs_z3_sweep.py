@@ -71,6 +71,10 @@ def _make_reg(
 class OfflineArtifactIntegrityTests(unittest.TestCase):
     """Unconditional offline tests (run with or without z3-solver installed)."""
 
+    def test_theorem_word_index_keeps_unicode_boundaries_and_overlapping_keywords(self):
+        text = "xtheorem hidden\ntheorem   longer_name\ntheorem\n中文名\ntheorem theorem following"
+        self.assertEqual(az3._theorem_words(text), {"longer_name", "中文名", "theorem", "following"})
+
     def test_committed_artifacts_and_cli_check_pass(self) -> None:
         self.assertEqual(az3.check_committed_outputs(), [])
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:

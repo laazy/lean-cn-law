@@ -1,5 +1,7 @@
 import CnLaw.Kernel.LegalModel.Attributes
-import Lean
+import Lean.Meta.Eval
+import Lean.Meta.Reduce
+import Lean.Meta.PPGoal
 
 /-! 仅供生成器使用：从已编译的模型环境取得标记声明，不分析 Lean 源文件。 -/
 open Lean CnLaw CnLaw.LawSource CnLaw.LegalModel
@@ -75,6 +77,31 @@ def modelMeaningReferences (info : ConstantInfo) : MetaM (Array Name) := do
   if ty.isAppOf ``LegalModel then
     return (← expectedReferences value) ++ typeRefs
   return value.getUsedConstants ++ typeRefs
+
+-- Keep the four existing projections together so the interpreter compiles
+-- one expression per direct model. No model value leaves the projection.
+private structure ReadingMetadata where
+  provision : Provision
+  quotation : String
+  supporting : List SourceText
+  completeness : Option Bool
+
+private def readingMetadata {α : Type} (m : LegalModel α) : ReadingMetadata :=
+  ⟨m.provision, m.quotation, m.supporting, m.readingCompleteness⟩
+
+-- Keep the size of generated expressions bounded for large modules.
+-- A single interpreter compilation can evaluate several projections in
+-- their original declaration order, even when the model types differ.
+private unsafe def evalRows (α : Type) (type : Expr) (rows : Array Expr) : MetaM (Array α) := do
+  let mut values := #[]
+  for start in [0:rows.size:32] do
+    let chunk := rows.extract start (min (start + 32) rows.size)
+    let compiled ← Meta.mkListLit type chunk.toList
+    let result ← Meta.evalExpr (List α) (mkApp (mkConst ``List [0]) type) compiled
+    unless result.length == chunk.size do
+      throwError "NormVerify discovery returned an incomplete batch"
+    values := values ++ result.toArray
+  return values
 
 unsafe def discoverNormVerify : MetaM Unit := do
   let env ← getEnv
@@ -171,15 +198,18 @@ unsafe def discoverNormVerify : MetaM Unit := do
       if ty.isAppOf ``LegalModel.EnumerationProjection then
         if let some target := ty.getAppArgs.back?.bind Expr.constName? then
           projections := projections.push (target, decl)
-    for decl in sourceTag.ext.getModuleEntries env i do
-      let source ← Meta.evalExpr SourceText (mkConst ``SourceText) (mkConst decl)
+    let names := sourceTag.ext.getModuleEntries env i
+    let sources ← evalRows SourceText (mkConst ``SourceText) (names.map fun decl => mkConst decl)
+    for decl in names, source in sources do
       let p := source.provision
       let row := Json.mkObj (identityFields p.law ++ [("module", toJson env.header.moduleNames[i]!.toString),
         ("declaration", toJson decl.toString), ("kind", toJson "source"),
         ("edition", toJson p.edition), ("article", articleJson p.article),
         ("suffix", articleSuffixJson p.article), ("paragraph", toJson p.paragraph), ("quotation", toJson source.quotation)])
       IO.println row.compress
-    for decl in directModels do
+    let readings ← evalRows ReadingMetadata (mkConst ``ReadingMetadata)
+      (← directModels.mapM fun decl => Meta.mkAppM ``readingMetadata #[mkConst decl])
+    for decl in directModels, reading in readings do
       let info ← getConstInfo decl
       let direct := true
       -- A direct list-valued model has the same comparison shape as a former scope binding.
@@ -191,16 +221,7 @@ unsafe def discoverNormVerify : MetaM Unit := do
       -- detection cannot be bypassed by a new spelling of the same type.
       let normalized ← Meta.reduceAll meaning
       let meaningType := (← withOptions (fun o => o.setBool `pp.fullNames true) (Meta.ppExpr normalized)).pretty
-      let provisionProjection := ``LegalModel.provision
-      let quotationProjection := ``LegalModel.quotation
-      let p ← Meta.evalExpr Provision (mkConst ``Provision) (← Meta.mkAppM provisionProjection #[mkConst decl])
-      let q ← Meta.evalExpr String (mkConst ``String) (← Meta.mkAppM quotationProjection #[mkConst decl])
-      let supportingProjection := ``LegalModel.supporting
-      let supporting ← Meta.evalExpr (List SourceText) (mkApp (mkConst ``List [0]) (mkConst ``SourceText))
-          (← Meta.mkAppM supportingProjection #[mkConst decl])
-      let completenessProjection := ``LegalModel.readingCompleteness
-      let completeness ← Meta.evalExpr (Option Bool) (mkApp (mkConst ``Option [0]) (mkConst ``Bool))
-          (← Meta.mkAppM completenessProjection #[mkConst decl])
+      let ⟨p, q, supporting, completeness⟩ := reading
       let readingState := match completeness with
         | none => "missing"
         | some false => "incomplete"

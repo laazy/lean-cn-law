@@ -3,7 +3,12 @@ import CnLawNormVerify.Comparison
 import CnLawNormVerify.Discovery
 import CnLaw.Semantics.Shared.ActionVocabulary
 import CnLaw.Generated.EditionHistory
-import Lean
+import Lean.DeprecatedModule
+import Lean.Linter.Deprecated
+import Lean.Meta.RecExt
+import Lean.Meta.Transform
+import Lean.DeclarationRange
+import Lean.Parser.Module
 
 open Lean CnLaw CnLaw.LawSource CnLaw.LegalModel
 
@@ -1185,8 +1190,19 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
   let mut sourceUsers : Std.HashMap Name (Array Name) := {}
   let mut directRuleCompDefs : Std.HashSet Name := {}
   let mut metadataOwners := families.map (fun f => (f.instrument, f.moduleName))
-  for (n, c) in env.constants.toList do
-    let m := moduleOf env n
+  -- Keep the original fold order, filtering before allocating pairs or
+  -- rendering a module name for every constant in Lean and its imports.
+  let relevant := env.header.moduleNames.map fun name =>
+    let m := name.toString
+    if ordinary m || selectedModules.contains m then some m else none
+  let constants := env.constants.fold (init := []) fun rows n c =>
+    let m := match env.getModuleIdxFor? n with
+      | some i => relevant[i]!
+      | none => if selectedModules.contains "" then some "" else none
+    match m with
+      | some m => (m, n, c) :: rows
+      | none => rows
+  for (m, n, c) in constants do
     if selectedModules.contains m then
       byModule := byModule.insert m ((byModule.getD m #[]).push (n, c))
     if ordinary m then

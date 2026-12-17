@@ -46,6 +46,18 @@ class NumericRuleTraceTests(unittest.TestCase):
             self.assertEqual(trace.main(args), status)
             return json.loads(out.buffer.getvalue())
 
+    def test_repeated_scans_never_reuse_mutated_results_or_previous_file_contents(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "Example.lean"
+            source.write_text("def a := 1", encoding="utf-8")
+            trace.source_lines(source).append("from a different shard")
+            self.assertEqual(trace.source_lines(source), ["def a := 1"])
+            source.write_text("def a := 2", encoding="utf-8")
+            self.assertEqual(trace.source_lines(source), ["def a := 2"])
+            source.write_text("/- not closed", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "unterminated"):
+                trace.source_lines(source)
+
     def test_block_comment_cannot_replace_live_section_source_line(self):
         meta = next(m for m in self.index["statutes"] if m["law_id"] == "cn_02_001")
         rel = Path(*meta["module"].split(".")).with_suffix(".lean")

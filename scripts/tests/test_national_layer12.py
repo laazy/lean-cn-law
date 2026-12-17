@@ -53,7 +53,26 @@ class TestNationalLayer12(unittest.TestCase):
                  mock.patch.object(verify, "collect_native_national_theorems", side_effect=StopIteration):
                 with self.assertRaises(StopIteration):
                     verify.main()
-                run.assert_called_once_with(verify.lean_cmd("lake build CnLawNational.Orphan CnLawNational"))
+                self.assertEqual(run.call_args_list, [
+                    mock.call(verify.lean_cmd("lake build CnLawNational.Orphan CnLawNational")),
+                    mock.call([sys.executable, "scripts/evaluate_elements.py", "--check"]),
+                ])
+
+    def test_concurrent_benchmark_failure_blocks_national(self):
+        import verify_national as verify
+
+        def run(command, **kwargs):
+            if "scripts/evaluate_elements.py" in command:
+                raise RuntimeError("benchmark drift")
+            return "'tested' does not depend on any axioms"
+
+        with mock.patch.object(verify, "national_lean_files", return_value=["fixture"]), \
+             mock.patch.object(verify, "check_purity"), \
+             mock.patch.object(verify, "national_lean_modules", return_value=["CnLawNational"]), \
+             mock.patch.object(verify, "run_cmd", side_effect=run), \
+             mock.patch.object(verify, "collect_native_national_theorems", return_value=(["tested"], {"tested"})):
+            with self.assertRaisesRegex(RuntimeError, "benchmark drift"):
+                verify.main()
 
     def test_nested_audit_name_is_a_regular_national_module(self) -> None:
         import verify_national

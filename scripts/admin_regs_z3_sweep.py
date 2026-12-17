@@ -2191,6 +2191,12 @@ def _check_input_statistics(summary: dict[str, Any]) -> list[str]:
     return errors
 
 
+def _theorem_words(source: str) -> set[str]:
+    # Only consume the keyword, so even adjacent matches remain visible.
+    # Non-word names keep the original exact, escaped search below.
+    return set(re.findall(r"\btheorem(?=\s+(\w+)\b)", source))
+
+
 def check_committed_outputs() -> list[str]:
     """Validate committed JSON, CSV, Markdown report, and Lean theorem links offline."""
     errors: list[str] = []
@@ -2278,7 +2284,7 @@ def check_committed_outputs() -> list[str]:
         ),
     }
     valid_taxonomies = {"legislativeDefect", "interpretiveGap", "constructiveLeave"}
-    lean_cache: dict[str, str] = {}
+    lean_cache: dict[str, tuple[str, set[str]]] = {}
     for f in findings:
         fid = f.get("id", "")
         if not isinstance(fid, str) or not re.fullmatch(r"[0-9a-f]{12}", fid):
@@ -2313,12 +2319,16 @@ def check_committed_outputs() -> list[str]:
             else:
                 if lfile not in lean_cache:
                     lp = ROOT / lfile
-                    lean_cache[lfile] = lp.read_text(encoding="utf-8") if lp.is_file() else ""
-                if not lean_cache[lfile]:
+                    text = lp.read_text(encoding="utf-8") if lp.is_file() else ""
+                    lean_cache[lfile] = (text, _theorem_words(text))
+                text, words = lean_cache[lfile]
+                if not text:
                     errors.append(f"Missing Lean file {lfile} referenced by {fid}")
                 else:
                     short_thm = decl.rsplit(".", 1)[-1]
-                    if not re.search(rf"\btheorem\s+{re.escape(short_thm)}\b", lean_cache[lfile]):
+                    found = (short_thm in words if re.fullmatch(r"\w+", short_thm)
+                             else re.search(rf"\btheorem\s+{re.escape(short_thm)}\b", text))
+                    if not found:
                         errors.append(f"Missing theorem {short_thm} in {lfile} referenced by {fid}")
 
     # Verify Markdown report byte-for-byte

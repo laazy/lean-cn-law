@@ -17,6 +17,7 @@ source_file 和 article_line 来自全国库 Sec，指向固定镜像内的
 
 import argparse
 from collections import Counter
+from functools import lru_cache
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
@@ -41,26 +42,45 @@ SEC = re.compile(
 )
 PARA = re.compile(r'\("([1-9][0-9]*)", \.inForce\)')
 STRING = re.compile(r'"(?:[^"\\\r\n]|\\[^\r\n])*"')
+TOKEN = re.compile(r"""--|/-|["'`«»]""")
 COMMENT = re.compile(r"/-|-/")
 IMPORT = re.compile(r"import[ \t]+([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)")
 
 
 def source_lines(path):
+    # Re-read on every call. Only identical source text may share a parse.
+    # Callers concatenate shards by mutating the returned list.
+    return list(_source_lines(path, path.read_text(encoding="utf-8")))
+
+
+@lru_cache(maxsize=512)
+def _source_lines(path, source):
     """Read generated source, preserving literals and separating comment tokens.
 
     Like semantic_coverage's restricted reader, this is not a general Lean
     lexer: only the generator's ordinary single-line strings are supported.
     Reject other literal forms instead of reading their contents as evidence.
     """
-    source = path.read_text(encoding="utf-8")
     out, pos, previous = [], 0, ""
     while pos < len(source):
-        if source.startswith("--", pos):
+        # Copy the ordinary span at once. Keep the last non-space character
+        # across comments so raw and interpolated literals still fail closed.
+        token = TOKEN.search(source, pos)
+        if token is None:
+            out.append(source[pos:])
+            break
+        if token.start() > pos:
+            plain = source[pos:token.start()]
+            out.append(plain)
+            if stripped := plain.rstrip():
+                previous = stripped[-1]
+            pos = token.start()
+        if token[0] == "--":
             end = source.find("\n", pos)
             out.append(" ")
             pos = len(source) if end < 0 else end
             continue
-        if source.startswith("/-", pos):
+        if token[0] == "/-":
             start, depth = pos, 1
             pos += 2
             while depth:
@@ -92,7 +112,7 @@ def source_lines(path):
         if not char.isspace():
             previous = char
         pos += 1
-    return [line.strip() for line in "".join(out).split("\n")]
+    return tuple(line.strip() for line in "".join(out).split("\n"))
 
 
 def check_source_file(mirror, article, filename):

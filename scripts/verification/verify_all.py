@@ -2,6 +2,7 @@
 """Run the full local verification suite or one stage of CI."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import subprocess
@@ -73,14 +74,25 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, subprocess.CalledProcessError):
             parser.error("cannot resolve the comparison base or the PR merge parents")
 
-    for script, *options in commands:
+    def execute(spec):
+        script, *options = spec
         if base and "--check-topic" in options:
             options.extend(("--base", base))
         command = [sys.executable, f"scripts/{script}", *options]
         print("+", *command, flush=True)
         status = subprocess.run(command, cwd=ROOT).returncode
+        return status if status >= 0 else 128 - status
+
+    # These two stages only read the checkout and generate in private
+    # directories. Preserve the barriers around regeneration and builds.
+    if args.ci and args.stage in ("topic", "checks"):
+        with ThreadPoolExecutor(max_workers=len(commands)) as pool:
+            statuses = list(pool.map(execute, commands))
+        return next((code for code in statuses if code), 0)
+    for spec in commands:
+        status = execute(spec)
         if status:
-            return status if status > 0 else 128 - status
+            return status
     return 0
 
 

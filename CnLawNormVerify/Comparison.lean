@@ -36,17 +36,24 @@ private def itemNumber (n : Nat) : Option String := do
 private def itemMarkers (n : Nat) : List String :=
   (itemNumber n).map (fun label => ["（" ++ label ++ "）", "(" ++ label ++ ")"]) |>.getD []
 
+-- Materialize the same ordered grammar once for all lookups in a snapshot.
+private def printedMarkers : List (Nat × String) :=
+  (List.range 99).flatMap fun k => (itemMarkers (k + 1)).map fun marker => (k + 1, marker)
+
+private def firstPrintedMarker? (quote : String) : Option (Nat × String) :=
+  if quote.startsWith "（" || quote.startsWith "(" then
+    printedMarkers.find? (fun entry => quote.startsWith entry.2)
+  else none
+
 def printedItemOrdinal? (quote : String) : Option Nat :=
-  ((List.range 99).map (· + 1)).find? fun n =>
-    (itemMarkers n).any (fun marker => quote.startsWith marker)
+  (firstPrintedMarker? quote).map Prod.fst
 
 /-- 一个印刷项的引文，不把多个编号项的合引猜成单项。 -/
 def singlePrintedItem? (quote : String) : Option Nat := do
-  let n ← printedItemOrdinal? quote
-  let marker ← (itemMarkers n).find? (fun marker => quote.startsWith marker)
+  let (n, marker) ← firstPrintedMarker? quote
   let rest := (quote.drop marker.length).toString
-  guard (!((List.range 99).map (· + 1)).any (fun k =>
-    (itemMarkers k).any (fun marker => rest.contains marker)))
+  if rest.contains "（" || rest.contains "(" then
+    guard (!printedMarkers.any (fun entry => rest.contains entry.2))
   return n
 
 /-- 架构门禁只注入已审定骨架的版别身份及摘要，不读取抽取语义值。 -/
@@ -126,8 +133,8 @@ private def numberedChildLookup (p : Provision) (law : String) (s : Snapshot) : 
   let some k := parent.toNat? | return .missingPosition
   let some n := child.toNat? | return .missingPosition
   if parent != toString k || child != toString n then return .missingPosition
-  let parents := s.items.filter (fun i => i.loc.valid && i.loc.sec.lawId == law &&
-    i.loc.sec.articleId == p.article && i.loc.path == parent && i.loc.sec.hasPath [k,n])
+  let parents := s.items.filter (fun i => i.loc.sec.articleId == p.article && i.loc.path == parent &&
+    i.loc.sec.lawId == law && i.loc.valid && i.loc.sec.hasPath [k,n])
   match parents with
   | [] => return .missingPosition
   | [i] =>
@@ -143,9 +150,10 @@ def lookup (p : Provision) (s : Snapshot) : Lookup :=
   | .registered law =>
     if !s.acceptsLaw law || p.edition != s.edition then .unavailableEdition
     else
+      -- Reject unrelated articles before validating a full section path.
       match s.items.filter (fun i =>
-        i.loc.valid && i.loc.sec.lawId == s.law &&
-        i.loc.sec.articleId == p.article && i.loc.path == p.paragraph) with
+        i.loc.sec.articleId == p.article && i.loc.path == p.paragraph &&
+        i.loc.sec.lawId == s.law && i.loc.valid) with
       | [] => if p.paragraph.toList.any (· == '.') then numberedChildLookup p s.law s else .missingPosition
       | [i] => if i.read then .found i.rules else .unreadPosition
       | _ => .ambiguousPosition

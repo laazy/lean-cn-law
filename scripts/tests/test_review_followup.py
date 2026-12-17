@@ -56,11 +56,14 @@ def snapshot(current, sha, graph=None):
 class GitFixture(unittest.TestCase):
     """Use explicit paths and a fixture-only Git identity for repeatable commits."""
 
-    def setUp(self):
+    def new_home(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.home = Path(self.temporary.name)
         self.repo = self.home / "repo"
+
+    def setUp(self):
+        self.new_home()
         self.repo.mkdir()
         self.git("init", "-b", "main")
         self.git("config", "user.name", "Offline fixture")
@@ -85,19 +88,38 @@ class GitFixture(unittest.TestCase):
 class ReplayFixture(GitFixture):
     """The real synchronizer/protocol sources are copied; only worker IO is mocked."""
 
+    @classmethod
+    def setUpClass(cls):
+        # Only the initial Git fixture is identical within a concrete class.
+        # Never share an index, object, working file or mutable test state.
+        cls.seed = Path(cls.enterClassContext(tempfile.TemporaryDirectory())) / "seed"
+
     def setUp(self):
         import review_followup as followup
         if not followup.execution_supported():
             self.skipTest("plan/run require POSIX process groups; use Python inside WSL")
+        self.current = data(question(), question("control", roots=("Example.control",)))
+        self.graph = {"Example.main": declaration("Example.helper"),
+                      "Example.helper": declaration(value="b"),
+                      "Example.control": declaration()}
+        self.calls = []
+        if self.seed.exists():
+            self.new_home()
+            shutil.copytree(self.seed, self.repo)
+            self.base = self.git("rev-parse", "HEAD")
+            return
         super().setUp()
-        for source in SCRIPTS.rglob("*"):
-            relative = source.relative_to(SCRIPTS)
-            if "tests" in relative.parts or "__pycache__" in relative.parts:
-                continue
-            if source.is_file() and source.suffix in {".py", ".json"}:
-                target = self.repo / "scripts" / relative
+        # Copy the full endpoint protocol and its real import closure, plus
+        # the unrelated script used to exercise changes outside that closure.
+        # Synthetic Git replays need no other repository scripts.
+        import review_followup_live as live
+        scripts = {*followup.PROTOCOL_FILES, *live.PROTOCOL_FILES,
+                   *followup.RUNNER_FILES, *live.RUNNER_FILES, "scripts/repo_rsi_digest.py"}
+        for name in sorted(scripts):
+            if name.startswith("scripts/"):
+                target = self.repo / name
                 target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(source, target)
+                shutil.copyfile(SCRIPTS.parent / name, target)
         for name in ("lean-toolchain", "lakefile.toml", "lake-manifest.json",
                      "CnLawNormVerify/ReviewDeclarations.lean"):
             target = self.repo / name
@@ -105,14 +127,10 @@ class ReplayFixture(GitFixture):
             shutil.copyfile(SCRIPTS.parent / name, target)
         self.write("CnLaw/Semantics/Shared/Demo.lean", "-- Initial public fixture\n")
         self.write("CnLaw.lean", sync_registry.render_cnlaw_root(self.repo))
-        self.current = data(question(), question("control", roots=("Example.control",)))
-        self.graph = {"Example.main": declaration("Example.helper"),
-                      "Example.helper": declaration(value="b"),
-                      "Example.control": declaration()}
         self.save_fixture()
         self.base = self.commit(["scripts", "lean-toolchain", "lakefile.toml", "lake-manifest.json",
                                  "CnLawNormVerify", "CnLaw", "CnLaw.lean", "data"])
-        self.calls = []
+        shutil.copytree(self.repo, self.seed)
 
     def save_fixture(self, **extra):
         self.write("data/replay-fixture.json", json.dumps(

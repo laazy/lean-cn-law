@@ -16,6 +16,7 @@ Runs:
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import pathlib
@@ -156,7 +157,18 @@ def project_lean_modules() -> list[str]:
 
 def run_native_inventory_query(command: str, modules: list[str] | None = None) -> object:
     """Run the pinned Lean parser/metadata helper and require machine-readable output."""
-    run_cmd(lean_cmd("lake build CnLawNormVerify.Inventory"), display_output=False)
+    # Only compile the inventory helper itself, which depends on Lean alone.
+    # Lake checks the target for this checkout before every use. The same
+    # source parser and compiled-environment audit still run on every module.
+    native = ""
+    if modules and sys.platform == "linux" and os.environ.get("CNLAW_NATIVE_INVENTORY") == "1":
+        library = run_cmd(lean_cmd("lake -q query +CnLawNormVerify.Inventory:dynlib"),
+                          display_output=False).strip()
+        if not library or "\n" in library or not library.endswith(".so"):
+            raise RuntimeError("Lake did not return an inventory shared library")
+        native = f" --load-dynlib={shlex.quote(library)}"
+    else:
+        run_cmd(lean_cmd("lake build CnLawNormVerify.Inventory"), display_output=False)
     helper = "import CnLawNormVerify.Inventory\n"
     imports = "\n".join(f"import {module}" for module in modules or [])
     source = imports + "\n" + helper + "\nopen Lean Elab Command\n" + command + "\n"
@@ -164,7 +176,7 @@ def run_native_inventory_query(command: str, modules: list[str] | None = None) -
         # This machine-readable inventory also imports deprecated compatibility
         # modules deliberately. Ordinary compilation and changed-file conformance
         # still report their use; silence only this built-in warning for JSON.
-        lean_cmd("lake env lean -Dlinter.deprecated.module=false --stdin"),
+        lean_cmd(f"lake env lean -j4{native} -Dlinter.deprecated.module=false --stdin"),
         input_text=source, display_output=False,
     )
     try:
@@ -199,19 +211,21 @@ def collect_native_theorems(
     if not isinstance(result, dict) or not isinstance(result.get("theorems"), list):
         raise RuntimeError("Native Lean inventory returned invalid theorem records.")
     by_file: dict[str, set[str]] = {module.replace(".", "/") + ".lean": set() for module in modules}
-    public: list[str] = []
+    public: set[str] = set()
+    module_set = set(modules)
     for record in result["theorems"]:
         if (
             not isinstance(record, dict)
             or not isinstance(record.get("name"), str)
             or not record["name"]
-            or record.get("module") not in modules
+            or not isinstance(record.get("module"), str)
+            or record["module"] not in module_set
         ):
             raise RuntimeError(f"Invalid native theorem record: {record!r}")
         name = record["name"]
         if name in public:
             raise RuntimeError(f"Duplicate native theorem record: {name}")
-        public.append(name)
+        public.add(name)
         by_file[record["module"].replace(".", "/") + ".lean"].add(name)
     audited = result.get("audited")
     if not isinstance(audited, list) or any(not isinstance(name, str) or not name for name in audited):
@@ -245,10 +259,13 @@ def check_no_sorry_or_custom_axiom(replays: list[pathlib.Path] | None = None) ->
 
     for f in lean_files:
         raw = f.read_text(encoding="utf-8")
+        # Comment and string removal never concatenates identifier parts.
+        if not any(word in raw for word in ("sorry", "admit", "native_decide", "axiom")):
+            continue
         cleaned = strip_lean_comments_and_strings(raw)
         if sorry_pat.search(cleaned):
             bad_hits.append(f"{f.relative_to(ROOT)}: contains sorry/admit/native_decide")
-        if axiom_pat.search(cleaned):
+        if "axiom" in cleaned and axiom_pat.search(cleaned):
             bad_hits.append(f"{f.relative_to(ROOT)}: contains custom axiom declaration")
 
     if bad_hits:
@@ -347,9 +364,13 @@ def verify_axiom_output_allowlist(audit_out: str, expected_decls: set[str]) -> N
         raise RuntimeError("Axiom audit has no expected declarations.")
 
     allowed_axioms = {"propext", "Classical.choice", "Quot.sound"}
-    # Match canonical names obtained from Lean, including Unicode and escaped
-    # identifiers. Do not reconstruct Lean's identifier grammar in Python.
-    names_pattern = "|".join(re.escape(name) for name in sorted(expected_decls, key=len, reverse=True))
+    # Match the surrounding record once and look up the exact canonical
+    # name in the inventory. Apostrophes are legal even at the end of a
+    # declaration name. Keep the inventory-driven parser for unusual
+    # quoted identifiers containing a possible record separator or newline.
+    names_pattern = r"[^\n]+?"
+    if any("\n" in name or re.search(r"'[ \t]+", name) for name in expected_decls):
+        names_pattern = "|".join(re.escape(name) for name in sorted(expected_decls, key=len, reverse=True))
     record_re = re.compile(
         rf"'(?P<decl>{names_pattern})'[ \t]+(?:"
         r"does not depend on any axioms|"
@@ -390,6 +411,29 @@ def verify_axiom_output_allowlist(audit_out: str, expected_decls: set[str]) -> N
         raise RuntimeError("Declarations missing from axiom audit output:\n  " + "\n  ".join(sorted(missing)))
 
 
+def verify_generated_examples() -> None:
+    """Compile independent examples against the already built project."""
+    from test_article_order import lean_article_order_checks
+    from tax_schedules import comprehensive_schedule_check
+    from norm_batch import CorpusIndex, compile_lines, render_lean
+    from retirement_appendices import CORPUS_ID, lean_appendix_checks
+
+    run_cmd(lean_cmd("lake env lean --stdin"), input_text=lean_article_order_checks())
+    index = CorpusIndex()
+    for fixture, expected in (("norm_candidates.jsonl", [1, 2]), ("norm_excerpt.jsonl", [1])):
+        with (ROOT / "scripts/tests/fixtures" / fixture).open("rb") as candidates:
+            batch = compile_lines(candidates, index)
+        if [record["line"] for record in batch["accepted"]] != expected:
+            raise RuntimeError(f"Unexpected accepted records in the norm compiler fixture {fixture}")
+        run_cmd(lean_cmd("lake env lean --stdin"), input_text=render_lean(batch, index))
+    corpus = (ROOT / "corpus" / "income_tax_law.md").read_text(encoding="utf-8")
+    run_cmd(lean_cmd("lake env lean --stdin"), input_text=comprehensive_schedule_check(corpus))
+    print("Verified both income-tax schedules and the Lean comprehensive-income formula.")
+    retirement = (ROOT / "corpus" / f"{CORPUS_ID}.md").read_text(encoding="utf-8")
+    run_cmd(lean_cmd("lake env lean --stdin"), input_text=lean_appendix_checks(retirement))
+    print("Verified all four retirement appendices against the Lean retirement formulas.")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Unified end-to-end verification suite for lean-cn-law.")
     parser.add_argument(
@@ -404,10 +448,6 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    from test_article_order import lean_article_order_checks
-    from tax_schedules import comprehensive_schedule_check
-    from norm_batch import CorpusIndex, compile_lines, render_lean
-    from retirement_appendices import CORPUS_ID, lean_appendix_checks
     import sync_registry
 
     verify_corpus_checksums()
@@ -434,7 +474,17 @@ def main(argv: list[str] | None = None) -> int:
     check_no_sorry_or_custom_axiom(replays)
     modules = project_lean_modules()
     build_project_modules(modules)
-    public_theorems, file_to_theorems, audited_decls = collect_native_theorems(modules, replays)
+    # Keep local verification sequential. The CI examples use stdin, no
+    # output modules, and none depend on the inventory helper's Lake target.
+    if args.external_regressions:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            examples = pool.submit(verify_generated_examples)
+            inventory = collect_native_theorems(modules, replays)
+            examples.result()
+    else:
+        inventory = collect_native_theorems(modules, replays)
+        verify_generated_examples()
+    public_theorems, file_to_theorems, audited_decls = inventory
     verify_scanner_matches_native_inventory(public_theorems, ROOT)
     verify_axiom_audit_and_fault_decls(
         public_theorems,
@@ -442,20 +492,6 @@ def main(argv: list[str] | None = None) -> int:
         audited_decls,
         require_manifest_coverage=args.strict_audit_manifest,
     )
-    run_cmd(lean_cmd("lake env lean --stdin"), input_text=lean_article_order_checks())
-    index = CorpusIndex()
-    for fixture, expected in (("norm_candidates.jsonl", [1, 2]), ("norm_excerpt.jsonl", [1])):
-        with (ROOT / "scripts/tests/fixtures" / fixture).open("rb") as candidates:
-            batch = compile_lines(candidates, index)
-        if [record["line"] for record in batch["accepted"]] != expected:
-            raise RuntimeError(f"Unexpected accepted records in the norm compiler fixture {fixture}")
-        run_cmd(lean_cmd("lake env lean --stdin"), input_text=render_lean(batch, index))
-    corpus = (ROOT / "corpus" / "income_tax_law.md").read_text(encoding="utf-8")
-    run_cmd(lean_cmd("lake env lean --stdin"), input_text=comprehensive_schedule_check(corpus))
-    print("Verified both income-tax schedules and the Lean comprehensive-income formula.")
-    retirement = (ROOT / "corpus" / f"{CORPUS_ID}.md").read_text(encoding="utf-8")
-    run_cmd(lean_cmd("lake env lean --stdin"), input_text=lean_appendix_checks(retirement))
-    print("Verified all four retirement appendices against the Lean retirement formulas.")
     run_cmd(lean_cmd("lake exe cnlaw-audit"))
     if args.strict_audit_manifest:
         expected_manifest = sync_registry.render_axiom_audit(ROOT)

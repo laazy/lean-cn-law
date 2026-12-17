@@ -35,6 +35,25 @@ class RegressionShardTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "index"):
             runner.partition(tests, 3, 3)
 
+    def test_unrelated_insertions_and_deletions_cannot_shift_other_classes(self):
+        def case(tid):
+            test = unittest.FunctionTestCase(lambda: None)
+            test.id = lambda: tid
+            return test
+
+        def owners(tests):
+            return {test.id(): i for i in range(4) for test in runner.partition(tests, i, 4)}
+
+        suite = [case(f"test_module.{cls}.test_{i:02}") for cls in ("A", "B") for i in range(14)]
+        first = owners(suite)
+        inserted = owners([case("test_before.C.test_1"), *reversed(suite)])
+        self.assertEqual({key: inserted[key] for key in first}, first)
+        removed = owners(suite[1:])
+        for key in first:
+            if ".B." in key:
+                self.assertEqual(removed[key], first[key])
+        self.assertEqual(set(first.values()), set(range(4)))
+
     def test_each_costly_fixture_runs_once_and_all_cases_still_run(self):
         tests = []
         for name in (*runner.SHARED_FIXTURES, "test_other.Cases"):
@@ -61,28 +80,161 @@ class RegressionShardTests(unittest.TestCase):
         self.assertTrue(all(any(case.id().startswith("test_other.") for case in group)
                             for group in groups))
 
+    def test_worker_groups_always_cover_every_case_once(self):
+        from scripts.verification import run_ci_workers as ci
+
+        for cpus, gb, count in ((4, 16, 2), (16, 3, 2), (8, 16, 4)):
+            groups = ci.worker_groups(cpus, gb * 1024**3)
+            self.assertEqual(len(groups), count)
+            self.assertCountEqual([name for group in groups for name in group],
+                                  ["probes", "replays", "corpus", "other"])
+            for name, identifier in (("probes", runner.PROBE_CLASS), ("replays", "test_review_followup.T"),
+                                     ("corpus", "test_sweep_sources.T"), ("other", "test_future_cases.T")):
+                case = unittest.FunctionTestCase(lambda: None)
+                case.id = lambda: f"{identifier}.test_case"
+                self.assertEqual(runner.case_group(case), name)
+                self.assertEqual(sum(name in group for group in groups), 1)
+
+    def test_shallow_seed_has_private_objects_and_falls_back_on_loose_commits(self):
+        from scripts.verification import run_ci_workers as ci
+
+        def git(root, *args):
+            return subprocess.check_output(
+                ["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.org",
+                 "-c", "commit.gpgSign=false", *args], cwd=root, text=True).strip()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            upstream = root / "upstream"
+            git(root, "init", "-q", str(upstream))
+            for i in range(3):
+                (upstream / "file").write_text(str(i), encoding="utf-8")
+                git(upstream, "add", "file")
+                git(upstream, "commit", "-qm", "fixture")
+            source = root / "shallow"
+            git(root, "clone", "--quiet", "--no-local", "--depth=2", str(upstream), str(source))
+            git(source, "config", "fixture.private", "local-only")
+            for mode in ("packed", "loose"):
+                if mode == "loose":
+                    (source / "file").write_text("new", encoding="utf-8")
+                    git(source, "commit", "-qam", "new file")
+                target = root / mode
+                with patch.object(ci.subprocess, "run", wraps=subprocess.run) as run:
+                    ci.checkout(source, target, git(source, "rev-parse", "HEAD"))
+                    fetched = any("fetch" in call.args[0] for call in run.call_args_list)
+                    self.assertEqual(fetched, mode == "loose")
+                for rev in ("HEAD", "HEAD^1"):
+                    self.assertEqual(git(target, "rev-parse", rev), git(source, "rev-parse", rev))
+                self.assertEqual(git(target, "ls-files", "-s"), git(source, "ls-files", "-s"))
+                self.assertFalse(git(target, "remote"))
+                self.assertNotIn("local-only", git(target, "config", "--local", "--list"))
+                self.assertFalse((target / ".git/objects/info/alternates").exists())
+                if mode == "packed":
+                    for pack in (source / ".git/objects/pack").glob("*.pack"):
+                        self.assertFalse(pack.samefile(target / pack.relative_to(source)))
+                    git(target, "fsck", "--connectivity-only", "--no-progress")
+
+    def test_seed_copies_build_inputs_without_enabling_optional_root_tests(self):
+        from scripts.verification import run_ci_workers as ci
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            seed = root / "seed"
+            module = Path(".lake/build/lib/lean/CnLaw/Kernel/Basic.olean")
+            (root / module).parent.mkdir(parents=True)
+            (root / module).write_bytes(b"cache")
+            (root / module.with_name("Deleted.olean")).write_bytes(b"stale")
+            (seed / "CnLaw/Kernel").mkdir(parents=True)
+            (seed / "CnLaw/Kernel/Basic.lean").touch()
+            national = Path(".lake/build/lib/lean/CnLawNational.olean")
+            (root / national).write_bytes(b"national")
+            submodule = Path("CnLawNational/N/Constitution/S001/Part001")
+            source = (seed / submodule).with_suffix(".lean")
+            source.parent.mkdir(parents=True)
+            source.touch()
+            trace = (Path(".lake/build/ir") / submodule).with_suffix(".c.hash")
+            (root / trace).parent.mkdir(parents=True)
+            (root / trace).write_bytes(b"trace")
+            ci.seed_lake(root, seed)
+            self.assertFalse((seed / national).exists())
+            self.assertEqual((seed / trace).read_bytes(), b"trace")
+            self.assertFalse((seed / module.with_name("Deleted.olean")).exists())
+            self.assertEqual((seed / module).read_bytes(), b"cache")
+            (seed / module).write_bytes(b"recompiled")
+            self.assertEqual((root / module).read_bytes(), b"cache")
+
     @unittest.skipUnless(os.name == "posix", "Ubuntu workflow")
     def test_two_jobs_cover_every_shard_and_propagate_failures(self):
         from scripts.verification import run_ci_workers as ci
 
         self.assertEqual(sorted(i for group in ci.SHARDS.values() for i in group), list(range(4)))
         head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-        with patch.object(ci, "regress") as regress:
+        groups = ci.worker_groups(8, 16 * 1024**3)
+        with patch.object(ci, "worker_groups", return_value=groups), \
+                patch.object(ci, "regress") as regress, patch.object(ci, "checkout"), \
+                patch.object(ci, "prepare_regressions") as prepare, \
+                patch.object(ci, "check_repository") as repository, \
+                patch.object(ci, "seed_lake"), patch.object(ci, "gate_checkout", return_value=""):
             with self.assertRaises(ValueError):
                 ci.run("core", "true", "wrong")
             regress.assert_not_called()
+            repository.assert_not_called()
+            repository.side_effect = RuntimeError("repository failed")
+            with self.assertRaisesRegex(RuntimeError, "repository failed"):
+                ci.run("core", "true", head)
+            ci.run("national", "true", head)
+            repository.assert_called_once_with()
+            repository.side_effect = None
+            prepare.side_effect = RuntimeError("invalid fixture dependency")
+            with self.assertRaisesRegex(RuntimeError, "invalid fixture dependency"):
+                ci.run("national", "true", head)
+            prepare.side_effect = None
             for lane, indices in ci.SHARDS.items():
-                for failed in indices:
-                    def simulate(index, sha):
-                        self.assertEqual(sha, head)
-                        if index == failed:
+                expected = [(i, group) for i in indices for group in groups]
+                for failed in expected:
+                    regress.reset_mock()
+                    def simulate(index, group, seed):
+                        if (index, group) == failed:
                             raise RuntimeError("failed worker")
                     regress.side_effect = simulate
                     with self.assertRaisesRegex(RuntimeError, "failed worker"):
                         ci.run(lane, "true", head)
+                    self.assertCountEqual([call.args[:2] for call in regress.call_args_list], expected)
                 regress.side_effect = None
                 with self.assertRaises(subprocess.CalledProcessError):
                     ci.run(lane, "false\ntrue", head)
+
+    def test_stale_lake_cache_does_not_start_a_second_full_build(self):
+        from scripts.verification import run_ci_workers as ci
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ci, "ROOT", Path(tmp)), \
+                patch.dict(os.environ, GITHUB_EVENT_NAME="pull_request"), \
+                patch.object(ci.shutil, "disk_usage") as usage, patch.object(ci.subprocess, "run") as run:
+            usage.return_value.free = 16 * 1024**3
+            root = Path(tmp)
+            gates = root / "gates"
+            self.assertEqual(ci.gate_checkout("core", gates), "")
+            run.assert_not_called()
+            artifact = root / ".lake/build/lib/lean/CnLaw.olean"
+            artifact.parent.mkdir(parents=True)
+            artifact.touch()
+            run.return_value.returncode = 3
+            self.assertEqual(ci.gate_checkout("core", gates), "")
+            self.assertEqual(run.call_count, 1)
+            self.assertIn("--no-build", run.call_args.args[0])
+            run.return_value.returncode = 0
+            self.assertEqual(ci.gate_checkout("core", gates), str(gates))
+            self.assertEqual(run.call_args.args[0], ["cp", "-a", "--reflink=auto", root / ".lake", gates])
+
+    def test_full_core_runs_topic_checks_and_department_builds(self):
+        from scripts.verification import run_ci_workers as ci
+
+        with patch.object(ci.subprocess, "run") as run:
+            ci.check_repository()
+            self.assertEqual([c.args[0][2:] for c in run.call_args_list], [
+                ["--stage", "topic", "--ci"], ["--stage", "checks", "--ci"],
+                ["--stage", "departments"],
+            ])
+            self.assertTrue(all(c.kwargs["check"] for c in run.call_args_list))
 
     @unittest.skipUnless(os.name == "posix", "Ubuntu workflow")
     def test_workflow_commands_require_gates_and_preserve_advisory_status(self):
@@ -91,12 +243,17 @@ class RegressionShardTests(unittest.TestCase):
         self.assertIn("needs: [verify, verify-national]", workflow)
         script = textwrap.dedent(workflow.split("core <<'CHECKS'\n")[1].split("\n          CHECKS")[0])
         with tempfile.TemporaryDirectory() as temp:
-            def run(event, transition, fail=""):
+            summary = Path(temp) / "summary"
+            fixture = Path(temp) / "report"
+            fixture.write_text("")
+            def run(event, transition, fail="", warm=False):
+                summary.write_text("")
                 stub = r"""
                 git() { echo base; }
                 lake() { return 0; }
                 python3() {
                     echo "$@" >> "$RUNNER_TEMP/commands"
+                    if [[ "$*" == *"--report"* ]]; then cat "$RUNNER_TEMP/report"; fi
                     if [[ -n "$FAIL" && "$*" == *"$FAIL"* ]]; then return 1; fi
                     return 0
                 }
@@ -105,23 +262,33 @@ class RegressionShardTests(unittest.TestCase):
                 log.write_text("")
                 result = subprocess.run(["bash", "-eo", "pipefail", "-c", stub + script],
                     env={**os.environ, "GITHUB_EVENT_NAME": event, "TRANSITION": transition,
-                         "FAIL": fail, "RUNNER_TEMP": temp, "GITHUB_STEP_SUMMARY": os.devnull},
+                         "PR_GATE_DIR": temp if warm else "", "GITHUB_SHA": "base",
+                         "FAIL": fail, "RUNNER_TEMP": temp, "GITHUB_STEP_SUMMARY": str(summary)},
                     capture_output=True, text=True)
                 return result.returncode, log.read_text()
 
             for transition, gates in (("true", ["--deferrals-base"]),
                                       ("false", ["--required-base", "--require-complete-base"])):
-                status, commands = run("pull_request", transition)
-                self.assertEqual(status, 0)
-                for flag in ["--stage core-proofs", "--base", *gates]:
-                    self.assertIn(flag, commands)
-                    self.assertNotEqual(run("pull_request", transition, flag)[0], 0)
-                for flag in ("--report", "--check"):
-                    self.assertIn(flag, commands)
-                    self.assertEqual(run("pull_request", transition, flag)[0], 0)
+                for warm in (True, False):
+                    status, commands = run("pull_request", transition, warm=warm)
+                    self.assertEqual(status, 0)
+                    for flag in ["--stage core-proofs", "--base", *gates]:
+                        self.assertIn(flag, commands)
+                        self.assertNotEqual(run("pull_request", transition, flag, warm=warm)[0], 0)
+                    for flag in ("--report", "--check"):
+                        self.assertIn(flag, commands)
+                        self.assertEqual(run("pull_request", transition, flag, warm=warm)[0], 0)
             self.assertNotEqual(run("pull_request", "")[0], 0)
             self.assertNotEqual(run("workflow_dispatch", "", "--base")[0], 0)
             self.assertEqual(run("push", ""), (0, "scripts/verify_all.py --stage core-proofs\n"))
+
+            report = "PENDING [source] fixture\n" * 50000 + "REVIEW x\nMATCHED x\nTEXT COVERAGE x\n"
+            fixture.write_text(report)
+            self.assertEqual(run("pull_request", "false")[0], 0)
+            self.assertEqual((Path(temp) / "law-binding-report.txt").read_text(), report)
+            self.assertLess(summary.stat().st_size, 32 * 1024)
+            for row in ("| PENDING | 50000 |", "| REVIEW | 1 |", "| MATCHED | 1 |", "| TEXT COVERAGE | 1 |"):
+                self.assertIn(row, summary.read_text())
 
 
 if __name__ == "__main__":

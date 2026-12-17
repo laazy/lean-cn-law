@@ -17,6 +17,7 @@ Runs:
 from __future__ import annotations
 
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import json
 import pathlib
 import re
@@ -63,10 +64,15 @@ def check_purity(files: list[pathlib.Path]) -> None:
     forbid_pat = re.compile(r"\b(sorry|admit|native_decide|maxRecDepth)\b")
     axiom_pat = re.compile(r"(?:^|\s)(?:(?:private|protected|noncomputable|@\[[^\]]*\])\s+)*axiom\s+")
     for path in files:
-        cleaned = strip_lean_comments_and_strings(path.read_text(encoding="utf-8"))
+        raw = path.read_text(encoding="utf-8")
+        # The stripper replaces comments and strings with separators. A
+        # forbidden identifier must already be contiguous in the source.
+        if not any(word in raw for word in ("sorry", "admit", "native_decide", "maxRecDepth", "axiom")):
+            continue
+        cleaned = strip_lean_comments_and_strings(raw)
         if forbid_pat.search(cleaned):
             bad.append(f"{path.relative_to(ROOT)}: contains forbidden token (sorry/admit/native_decide/maxRecDepth)")
-        if axiom_pat.search(cleaned):
+        if "axiom" in cleaned and axiom_pat.search(cleaned):
             bad.append(f"{path.relative_to(ROOT)}: contains custom axiom declaration")
     if bad:
         raise RuntimeError("Purity check failed for CnLawNational:\n  " + "\n  ".join(bad))
@@ -107,12 +113,14 @@ def collect_native_national_theorems(modules: list[str]) -> tuple[list[str], set
         raise RuntimeError("Native Lean inventory returned invalid theorem records for CnLawNational.")
     public: list[str] = []
     seen: set[str] = set()
+    module_set = set(modules)
     for record in result["theorems"]:
         if (
             not isinstance(record, dict)
             or not isinstance(record.get("name"), str)
             or not record["name"]
-            or record.get("module") not in modules
+            or not isinstance(record.get("module"), str)
+            or record["module"] not in module_set
         ):
             raise RuntimeError(f"Invalid native theorem record: {record!r}")
         name = record["name"]
@@ -156,15 +164,19 @@ def main() -> int:
     for batch in module_build_batches(targets):
         run_cmd(lean_cmd("lake build " + " ".join(batch)))
 
-    public_theorems, audited = collect_native_national_theorems(modules)
-    print(f"Verified CnLawNational/AxiomAudit.lean matches all {len(public_theorems)} native public theorems.")
+    # Both consumers read the completed national library. The benchmark uses
+    # only lake env, so it never races the inventory helper's Lake build.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        benchmark = pool.submit(run_cmd, [sys.executable, "scripts/evaluate_elements.py", "--check"])
+        public_theorems, audited = collect_native_national_theorems(modules)
+        print(f"Verified CnLawNational/AxiomAudit.lean matches all {len(public_theorems)} native public theorems.")
 
-    audit_out = run_cmd(lean_cmd("lake env lean CnLawNational/AxiomAudit.lean"), display_output=False)
-    if "sorryAx" in audit_out or "error:" in audit_out:
-        print(audit_out)
-        raise RuntimeError("CnLawNational axiom audit reported sorryAx or errors!")
-    verify_axiom_output_allowlist(audit_out, audited)
-    run_cmd([sys.executable, "scripts/evaluate_elements.py", "--check"])
+        audit_out = run_cmd(lean_cmd("lake env lean CnLawNational/AxiomAudit.lean"), display_output=False)
+        if "sorryAx" in audit_out or "error:" in audit_out:
+            print(audit_out)
+            raise RuntimeError("CnLawNational axiom audit reported sorryAx or errors!")
+        verify_axiom_output_allowlist(audit_out, audited)
+        benchmark.result()
     print(f"CnLawNational full kernel build & axiom audit PASSED ({len(public_theorems)} theorems, standard axioms only).")
     return 0
 

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+from functools import lru_cache
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -1072,6 +1073,12 @@ def _verify_catalog_links(lock: dict[str, Any], official_rows: list[dict[str, st
         check_row("official_only", f"serial {expected['serial']}", actual, expected)
 
 
+@lru_cache(maxsize=2)
+def _canonical_lock_bytes(raw: bytes) -> bytes:
+    """Reuse only the canonical encoding of identical bytes, never a mutable lock."""
+    return encode_json_bytes(json.loads(raw.decode("utf-8")))
+
+
 def verify_committed_artifacts(
     *,
     moj_csv: Path = MOJ_CATALOG_PATH,
@@ -1163,7 +1170,7 @@ def verify_committed_artifacts(
         raise ValueError(f"Lockfile counts out of sync: expected {expected_counts}, got {lock.get('counts')}")
 
     # Verify canonical byte-for-byte JSON formatting
-    if encode_json_bytes(lock) != raw_lock_bytes:
+    if _canonical_lock_bytes(raw_lock_bytes) != raw_lock_bytes:
         raise ValueError(f"Lockfile formatting differs from canonical encoder: {lock_path.as_posix()}")
 
     # Verify errata report matches lockfile byte-for-byte

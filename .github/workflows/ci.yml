@@ -56,6 +56,7 @@ jobs:
           python-version: "3.12"
 
       - name: Check isolated registries, AxiomAudit, mappings, snapshots and defect ledger
+        if: steps.changes.outputs.docs_only == 'true'
         run: python3 scripts/verify_all.py --stage topic --ci
 
       - name: Regenerate Lean skeleton, reports and bilingual docs without deployment bundles
@@ -95,6 +96,7 @@ jobs:
         run: python3 -m pip install -r scripts/search-requirements.txt
 
       - name: Verify archives, isolated pages, local links, review bundles, Z3 witnesses and contributor wall
+        if: steps.changes.outputs.docs_only == 'true'
         run: python3 scripts/verify_all.py --stage checks --ci
 
       - name: Check documentation, site and governance regressions
@@ -135,10 +137,6 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain | tr -d '\r\n')"
 
-      - name: Verify isolated department builds
-        if: steps.changes.outputs.docs_only != 'true'
-        run: python3 scripts/verify_all.py --stage departments
-
       - name: Compute stable Lake cache input key
         if: steps.changes.outputs.docs_only != 'true'
         id: lake-key
@@ -161,7 +159,9 @@ jobs:
         if: steps.changes.outputs.docs_only != 'true' && github.event_name == 'pull_request'
         run: python3 scripts/check_semantics_conformance.py --new-gate-transition-base "$(git rev-parse HEAD^1)"
 
-      - name: Core proofs, PR gates and regression shards 0 and 2
+      # Full verification runs the topic and site checks against the
+      # committed tree, after regeneration has proved it is in sync.
+      - name: Topic, site, departments, core proofs, PR gates and regression shards 0 and 2
         if: steps.changes.outputs.docs_only != 'true'
         env:
           TRANSITION: ${{ steps.normverify-transition.outputs.advisory }}
@@ -172,7 +172,7 @@ jobs:
             set +e
             report="$RUNNER_TEMP/law-binding-report.txt"
             python3 scripts/build_norm_verify.py --report --coverage-base "$base" | tee "$report"
-            report_status=${PIPESTATUS[0]}
+            report_status=$?
             python3 scripts/build_norm_verify.py --check
             generation_status=$?
             lake build CnLaw.Generated.NormVerify CnLawNormVerify
@@ -181,7 +181,26 @@ jobs:
               echo '### 法源绑定及 Norm–Semantics 核验（非合并门禁）'
               echo "Discovery: $report_status; generated freshness: $generation_status; independent Lean build: $build_status"
               echo 'Candidates and discrepancies require independent human review; assembly matches are not legal verdicts.'
-              grep -E '^(NormVerify discovery:|PENDING |  CANDIDATE |  No exact |MATCHED |REVIEW |COVERAGE|TEXT COVERAGE)' "$report" || true
+              # Keep the full report in the step log above. Repeating every
+              # record here overflows the GitHub step summary on large PRs.
+              LC_ALL=C awk '
+                /^(NormVerify discovery:|COVERAGE:)/ && length <= 1024 && shown++ < 8 { print }
+                /^PENDING / { pending++ }
+                /^REVIEW / { review++ }
+                /^MATCHED / { matched++ }
+                /^TEXT COVERAGE / { coverage++ }
+                END {
+                  print ""
+                  print "| Report lines | Count |"
+                  print "|---|---:|"
+                  print "| PENDING | " pending+0 " |"
+                  print "| REVIEW | " review+0 " |"
+                  print "| MATCHED | " matched+0 " |"
+                  print "| TEXT COVERAGE | " coverage+0 " |"
+                  print ""
+                  print "See the verify step log for individual records and registration candidates."
+                }
+              ' "$report"
               if (( report_status || generation_status || build_status )); then
                 echo '⚠️ 核验失败：必须由独立审阅者检查本步骤日志并明确处理，不得视为已一致。'
               fi
@@ -193,11 +212,29 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" != push ]]; then
             base=$(git rev-parse HEAD^1)
           fi
+          proofs_pid=""
+          finish_pr() {
+            local status=$?
+            report_bindings
+            if [[ -n "$proofs_pid" ]]; then
+              wait "$proofs_pid" || status=$?
+            fi
+            exit "$status"
+          }
+          run_proofs() {
+            python3 scripts/verify_all.py --stage core-proofs
+          }
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            # An EXIT trap preserves the primary command's exit status.
-            trap report_bindings EXIT
+            trap finish_pr EXIT
           fi
-          python3 scripts/verify_all.py --stage core-proofs
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && -n "$PR_GATE_DIR" ]]; then
+            run_proofs &
+            proofs_pid=$!
+            cd "$PR_GATE_DIR"
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          else
+            run_proofs
+          fi
           if [[ "$GITHUB_EVENT_NAME" != push ]]; then
             python3 scripts/check_semantics_conformance.py --base "$base"
           fi
@@ -205,13 +242,18 @@ jobs:
             case "$TRANSITION" in
               true) python3 scripts/build_norm_verify.py --deferrals-base "$base" ;;
               false)
-                python3 scripts/build_norm_verify.py --required-base "$base"
-                python3 scripts/build_norm_verify.py --require-complete-base "$base"
+                python3 scripts/build_norm_verify.py --required-base "$base" --require-complete-base "$base"
                 ;;
               *) echo "Missing transition decision"; exit 1 ;;
             esac
           fi
           CHECKS
+
+      - name: Warm Lake dependencies for isolated PR workers
+        if: steps.changes.outputs.docs_only != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.core-cache.outputs.cache-hit != 'true'
+        # A cold build remains valid if optional prewarming fails.
+        continue-on-error: true
+        run: lake build CnLawNormVerify.Conformance CnLawNormVerify.Discovery CnLawNormVerify.Adapter CnLaw.Semantics.Constitution.Editions CnLaw.Generated.NormVerify CnLawNormVerify
 
       - name: Save Lake build artifacts on main
         if: steps.changes.outputs.docs_only != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.core-cache.outputs.cache-hit != 'true'
@@ -279,7 +321,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: .lake/build
-          key: lake-national-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'CnLaw/Kernel/**/*.lean', 'CnLawNational/**/*.lean', 'CnLawNational.lean') }}
+          key: lake-national-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'CnLaw/Kernel/**/*.lean', 'CnLawNormVerify/**/*.lean', 'CnLaw/Semantics/Shared/*.lean', 'CnLaw/Semantics/Constitution/Editions.lean', 'CnLaw/Generated/*.lean', 'CnLaw/Generated/Constitutional/LegislationLaw2015.lean', 'CnLaw/Generated/Social/LaborContractLaw2007.lean', 'CnLaw/Semantics/Administrative/CivilAirDefense/Liability.lean', 'CnLawNational/**/*.lean', 'CnLawNational.lean') }}
           restore-keys: |
             lake-national-${{ runner.os }}-
 
@@ -289,6 +331,16 @@ jobs:
           python3 scripts/verification/run_ci_workers.py national <<'CHECKS'
           python3 scripts/verify_all.py --stage national
           CHECKS
+
+      - name: Warm National Lake dependencies for isolated PR workers
+        if: steps.changes.outputs.docs_only != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.national-cache.outputs.cache-hit != 'true'
+        # A cold build remains valid if optional prewarming fails.
+        continue-on-error: true
+        run: >-
+          lake build CnLawNormVerify.Conformance CnLawNormVerify.Discovery CnLawNormVerify.Adapter
+          CnLaw.Semantics.Constitution.Editions CnLaw.Kernel.DatedReference
+          CnLaw.Generated.Constitutional.LegislationLaw2015 CnLaw.Generated.Social.LaborContractLaw2007
+          CnLaw.Semantics.Administrative.CivilAirDefense.Liability
 
       - name: Save National Lake build artifacts on main
         if: steps.changes.outputs.docs_only != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.national-cache.outputs.cache-hit != 'true'

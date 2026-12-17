@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-from functools import lru_cache
+import io
+from functools import lru_cache, partial
 from copy import deepcopy
 from collections import Counter
 import json
@@ -221,8 +222,30 @@ def render_snapshot(source: dict) -> list[str]:
             f"#guard {source['fingerprint']} == {digest}"]
 
 
+def scan_compiled_bindings(model_modules: tuple[str, ...]) -> str:
+    """Build and scan one exact import set, returning the immutable JSONL stream."""
+    subprocess.run(["lake", "build", "CnLawNormVerify.Discovery", *model_modules], cwd=ROOT, check=True)
+    # Avoid formatting the entire JSONL stream as a single Lean diagnostic.
+    # Keep #eval (MetaM uses the imported environment) and its failure status.
+    with tempfile.TemporaryDirectory() as tmp:
+        driver = Path(tmp) / "Discovery.lean"
+        output = Path(tmp) / "bindings.jsonl"
+        scanner = f"""import CnLawNormVerify.Discovery
+#eval show Lean.MetaM Unit from do
+  let out ← IO.FS.Handle.mk {json.dumps(str(output), ensure_ascii=False)} .write
+  IO.withStdout (IO.FS.Stream.ofHandle out) discoverNormVerify
+  out.flush
+"""
+        driver.write_text("".join(f"import {m}\n" for m in model_modules) + scanner, encoding="utf-8")
+        result = subprocess.run(["lake", "env", "lean", str(driver)], cwd=ROOT, check=True,
+                                text=True, capture_output=True)
+        if result.stdout.strip():
+            raise ValueError(f"Unexpected discovery diagnostics: {result.stdout}")
+        return output.read_text(encoding="utf-8")
+
+
 def discover_bindings(registrations: dict, all_models: bool = False,
-                      extra_modules: list[str] | None = None) -> list[dict]:
+                      extra_modules: list[str] | None = None, *, scan=scan_compiled_bindings) -> list[dict]:
     """Read attributes from compiled model environments, never from source tokens."""
     if all_models:
         # Reuse the repository's ordinary-model inventory, including new files not yet
@@ -243,14 +266,8 @@ def discover_bindings(registrations: dict, all_models: bool = False,
                              if "norm_projection" in p.read_text(encoding="utf-8")}
     model_modules = sorted(set(model_modules) | edition_owner_candidates(ROOT) | organization_owner_candidates(ROOT)
                            | projection_candidates | set(extra_modules or []))
-    subprocess.run(["lake", "build", "CnLawNormVerify.Discovery", *model_modules], cwd=ROOT, check=True)
-    scanner = "import CnLawNormVerify.Discovery\n#eval discoverNormVerify\n"
-    with tempfile.TemporaryDirectory() as tmp:
-        driver = Path(tmp) / "Discovery.lean"
-        driver.write_text("".join(f"import {m}\n" for m in model_modules) + scanner, encoding="utf-8")
-        result = subprocess.run(["lake", "env", "lean", str(driver)], cwd=ROOT, check=True,
-                                text=True, capture_output=True)
-    records = [json.loads(line) for line in result.stdout.splitlines()]
+    # Parse a fresh copy for each caller, even if both gates read the same imports.
+    records = [json.loads(line) for line in io.StringIO(scan(tuple(model_modules)))]
     for record in records:
         if record["kind"] == "versioned_lineage":
             changes = record["changes"]
@@ -1035,7 +1052,7 @@ def render_required_projections(checks: list[dict], sources: dict[str, dict]) ->
     return "\n".join(lines) + "\n"
 
 
-def verify_required_projections(registrations: dict, base: str) -> None:
+def verify_required_projections(registrations: dict, base: str, *, discover=None) -> None:
     from verification.check_semantics_conformance import changed_modules
 
     modules = changed_modules(base)
@@ -1058,7 +1075,7 @@ def verify_required_projections(registrations: dict, base: str) -> None:
         return
     registrations = with_validity_snapshots(registrations)
     sources = registered_sources(registrations)
-    bindings = discover_bindings(registrations, extra_modules=modules)
+    bindings = (discover or discover_bindings)(registrations, extra_modules=modules)
     discovered = resolve_discovered(bindings, sources, registrations)
     current_text = [row for row in text_mapping_inventory(bindings)
                     if sum((source["law"],source["edition"]) == tuple(row["key"][:2])
@@ -1100,6 +1117,29 @@ def verify_required_projections(registrations: dict, base: str) -> None:
         subprocess.run(["lake", "env", "lean", str(driver)], cwd=ROOT, check=True)
     print(f"Required NormVerify: {len(required)} resolved typed projection(s) passed "
           f"for {len(modules)} changed module(s); not a whole-article legal verdict")
+
+
+# Elaborate the record serializer once per driver. Each article still evaluates
+# its own typed evidence, coverage, review targets and projection diagnoses.
+ARTICLE_PRINTER = """
+private def printArticleCoverage (snapshot : CnLawNormVerify.Snapshot) (article : CnLaw.ArticleId)
+    (rows : List CnLawNormVerify.RecordCoverageRow) (title key : String)
+    (verifiedModels verifiedIntroductions : List (String × Bool)) : IO Unit := do
+  IO.println (title ++ CnLawNormVerify.recordCoverageSummary rows)
+  IO.println (reprStr rows)
+  let records := rows.map fun (row : CnLawNormVerify.RecordCoverageRow) =>
+    let actual := row.structuredEvidence? snapshot article
+    let fields := match actual with | none => Lean.Json.null | some r => Lean.Json.mkObj [
+      ("kind",Lean.toJson (reprStr r.kind)),("who",Lean.toJson r.who),("what",Lean.toJson r.what),
+      ("cond",Lean.toJson r.cond),("exc",Lean.toJson r.exc),("when",Lean.toJson r.when),
+      ("amt",Lean.toJson r.amt),("scope",Lean.toJson r.scope),("refs",Lean.toJson (r.refs.map reprStr))]
+    Lean.Json.mkObj [("path",Lean.toJson row.path),("quote",Lean.toJson row.quote),
+      ("verified",Lean.toJson (row.coverage == CnLawNormVerify.RecordCoverage.enumerationProjection)),("structured",fields)]
+  IO.println ("ARTICLE RECORD RESULT " ++ (Lean.Json.mkObj [
+    ("key",Lean.Json.parse key |>.toOption.getD Lean.Json.null),
+    ("records",Lean.toJson records),("verifiedModels",Lean.toJson verifiedModels),
+    ("verifiedIntroductions",Lean.toJson verifiedIntroductions)]).compress)
+"""
 
 
 def render_article_coverage(bindings: list[dict], discovered: dict[str, list[dict]],
@@ -1162,24 +1202,11 @@ def render_article_coverage(bindings: list[dict], discovered: dict[str, list[dic
         count += 1
         title = json.dumps(f"COVERAGE [actual records] {key}: ", ensure_ascii=False)
         expr = f'CnLawNormVerify.articleRecordCoverage {name} ({lean_name(rows[0]["declaration"])}.provision.article)'
-        report.extend(["", "#eval do", f"  let rows := {expr}",
+        report.extend(["", f"private def reportCase{count} : IO Unit := do", f"  let rows := {expr}",
                        "    (" + " ++\n     ".join(claims) + ")",
-                       f"  IO.println ({title} ++ CnLawNormVerify.recordCoverageSummary rows)",
-                       "  IO.println (reprStr rows)",
-                       f'  let key := {json.dumps(json.dumps(list(key),ensure_ascii=False),ensure_ascii=False)}',
-                       '  let records := rows.map fun (row : CnLawNormVerify.RecordCoverageRow) =>',
-                       f'    let actual := row.structuredEvidence? {name} ({lean_name(rows[0]["declaration"])}.provision.article)',
-                       '    let fields := match actual with | none => Lean.Json.null | some r => Lean.Json.mkObj [',
-                       '      ("kind",Lean.toJson (reprStr r.kind)),("who",Lean.toJson r.who),("what",Lean.toJson r.what),',
-                       '      ("cond",Lean.toJson r.cond),("exc",Lean.toJson r.exc),("when",Lean.toJson r.when),',
-                       '      ("amt",Lean.toJson r.amt),("scope",Lean.toJson r.scope),("refs",Lean.toJson (r.refs.map reprStr))]',
-                       '    Lean.Json.mkObj [("path",Lean.toJson row.path),("quote",Lean.toJson row.quote),',
-                       '      ("verified",Lean.toJson (row.coverage == CnLawNormVerify.RecordCoverage.enumerationProjection)),("structured",fields)]',
-                       f'  let verifiedModels : List (String × Bool) := [{", ".join(verified_bindings)}]',
-                       f'  let verifiedIntroductions : List (String × Bool) := [{", ".join(verified_introductions)}]',
-                       '  IO.println ("ARTICLE RECORD RESULT " ++ (Lean.Json.mkObj [',
-                       '    ("key",Lean.Json.parse key |>.toOption.getD Lean.Json.null),',
-                       '    ("records",Lean.toJson records),("verifiedModels",Lean.toJson verifiedModels), ("verifiedIntroductions",Lean.toJson verifiedIntroductions)]).compress)'])
+                       f'  printArticleCoverage {name} ({lean_name(rows[0]["declaration"])}.provision.article) rows',
+                       f'    {title} {json.dumps(json.dumps(list(key), ensure_ascii=False), ensure_ascii=False)}',
+                       f'    [{", ".join(verified_bindings)}] [{", ".join(verified_introductions)}]'])
         if revision:
             encoded_revision = json.dumps(revision, ensure_ascii=False)
             report.extend([f"  let targets := rows.filterMap (fun row => CnLawNormVerify.RecordCoverageRow.reviewTarget? row {name}",
@@ -1195,6 +1222,10 @@ def render_article_coverage(bindings: list[dict], discovered: dict[str, list[dic
     lines = [f"import {lean_name(m)}" for m in modules]
     for source in snapshots.values():
         lines.extend(render_snapshot(source))
+    if count:
+        lines.append(ARTICLE_PRINTER)
+        report.extend(["", "def main : IO Unit := do"])
+        report.extend(f"  reportCase{i}" for i in range(1, count + 1))
     return "\n".join(lines + report) + "\n", modules, count
 
 
@@ -1511,7 +1542,7 @@ def report_article_coverage(bindings, discovered, sources, base, conclusions_out
         path = Path(tmp) / "ArticleRecordCoverage.lean"
         path.write_text(driver, encoding="utf-8")
         subprocess.run(["lake", "build", *modules], cwd=ROOT, check=True)
-        result = subprocess.run(["lake", "env", "lean", str(path)], cwd=ROOT,
+        result = subprocess.run(["lake", "env", "lean", "--run", str(path)], cwd=ROOT,
                                 check=False, text=True, capture_output=True)
         print(result.stdout, end="")
         if result.returncode:
@@ -1625,7 +1656,7 @@ def complete_article_errors(previous: list[dict], current: list[dict], affected:
     return list(failures.values())
 
 
-def verify_complete_articles(registrations: dict, base: str) -> None:
+def verify_complete_articles(registrations: dict, base: str, *, discover=None) -> None:
     from verification.check_semantics_conformance import changed_modules
     changed = set(changed_modules(base))
     paths = subprocess.check_output(["git","diff","--name-only","--no-renames","-z",base,"HEAD"],
@@ -1652,7 +1683,7 @@ def verify_complete_articles(registrations: dict, base: str) -> None:
     modules = {m for m in affected if ROOT.joinpath(*m.split(".")).with_suffix(".lean").is_file()}
     registrations = with_validity_snapshots(registrations)
     sources = registered_sources(registrations)
-    bindings = discover_bindings(registrations,extra_modules=sorted(modules))
+    bindings = (discover or discover_bindings)(registrations,extra_modules=sorted(modules))
     discovered = resolve_discovered(bindings,sources,registrations)
     from verification.normverify_deferrals import approved_deferrals
     approved = approved_deferrals(bindings, sources, ROOT, base, affected)
@@ -1713,8 +1744,17 @@ def main() -> None:
             parser.error("--deferrals-base is a separate verification mode")
         verify_deferral_requests(registrations,args.deferrals_base)
         return
+    if args.require_complete_base and args.required_base:
+        if args.require_complete_base != args.required_base or args.report or args.check or args.prune:
+            parser.error("combined required checks need the same base and cannot run in other modes")
+        # The two read-only gates share only this invocation's compiled metadata.
+        # Different imports trigger a new scan. Neither verdict is cached.
+        discover = partial(discover_bindings, scan=lru_cache(maxsize=1)(scan_compiled_bindings))
+        verify_required_projections(registrations, args.required_base, discover=discover)
+        verify_complete_articles(registrations, args.require_complete_base, discover=discover)
+        return
     if args.require_complete_base:
-        if args.report or args.check or args.prune or args.required_base:
+        if args.report or args.check or args.prune:
             parser.error("--require-complete-base is a separate verification mode")
         verify_complete_articles(registrations,args.require_complete_base)
         return

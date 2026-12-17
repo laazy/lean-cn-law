@@ -267,9 +267,17 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("needs: scope", workflow)
         core = workflow.split("\n  verify:\n")[1].split("\n  verify-national:\n")[0]
         national = workflow.split("\n  verify-national:\n")[1].split("\n  report-sync-results:\n")[0]
-        for stage in ("topic --ci", "regenerate", "checks --ci"):
-            step = next(s for s in core.split("      - name:") if f"--stage {stage}" in s)
-            self.assertNotIn("steps.changes.outputs.docs_only", step)
+        steps = core.split("      - name:")
+        regenerate = next(s for s in steps if "--stage regenerate" in s)
+        self.assertNotIn("steps.changes.outputs.docs_only", regenerate)
+        # Both paths run the repository checks. Full PRs delegate them to
+        # the same core worker as the proofs, after verifying generated files.
+        for stage in ("topic --ci", "checks --ci"):
+            step = next(s for s in steps if f"--stage {stage}" in s)
+            self.assertIn("if: steps.changes.outputs.docs_only == 'true'", step)
+        full = next(s for s in steps if "run_ci_workers.py core " in s)
+        self.assertIn("if: steps.changes.outputs.docs_only != 'true'", full)
+        self.assertLess(core.index("Require generated files to be in sync"), core.index(full))
         doc_reg_step = next(
             s for s in core.split("      - name:")
             if s.lstrip().startswith("Check documentation, site and governance regressions")

@@ -423,6 +423,7 @@ class ReviewTests(unittest.TestCase):
           if(!el("earlier") || el("why").value || !el("save").disabled ||
              !el("case").textContent.includes("Example.helper"))return;
           let blob;
+          const blobUrl=URL.createObjectURL.bind(URL);
           URL.createObjectURL=x=>{blob=x;return "blob:test";};
           HTMLAnchorElement.prototype.click=()=>{};
           el("results").click();
@@ -436,7 +437,12 @@ class ReviewTests(unittest.TestCase):
           if(blob || !el("message").textContent.includes(id))return;
           el("why").value="current";el("why").oninput();
           el("finish").click();el("results").click();
-          const result=JSON.parse(await blob.text());
+          // Chrome can dump the DOM before an asynchronous Blob read completes.
+          // Read the exported bytes from the real in-memory URL before returning.
+          const url=blobUrl(blob), read=new XMLHttpRequest();
+          read.open("GET",url,false);
+          try { read.send(); } finally { URL.revokeObjectURL(url); }
+          const result=JSON.parse(read.responseText);
           if(result.id===id && result.key===key && result.reason==="current" &&
              result.assessment==="yes" && result.sources[0]==="public reference")
             document.body.textContent="passed";

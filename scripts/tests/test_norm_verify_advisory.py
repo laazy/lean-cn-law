@@ -39,6 +39,34 @@ def article_mappings(units, terms):
 
 
 class NormVerifyAdvisoryTest(unittest.TestCase):
+    def test_combined_gates_share_only_exact_imports_and_only_within_one_run(self):
+        from generation import build_norm_verify as verifier
+
+        calls = []
+        def gate(registrations, base, *, discover):
+            self.assertEqual(base, "base")
+            for imports in (("A",), ("A",), ("B",)):
+                calls.append(discover.keywords["scan"](imports))
+
+        args = ["build_norm_verify.py", "--required-base", "base", "--require-complete-base", "base"]
+        with patch.object(sys, "argv", args), \
+                patch.object(verifier, "scan_compiled_bindings", side_effect=lambda modules: modules[0]) as scan, \
+                patch.object(verifier, "verify_required_projections", side_effect=gate), \
+                patch.object(verifier, "verify_complete_articles") as complete:
+            def second_gate(registrations, base, *, discover):
+                calls.append(discover.keywords["scan"](("B",)))
+            complete.side_effect = second_gate
+            verifier.main()
+            verifier.main()
+            self.assertEqual(calls, ["A", "A", "B", "B"] * 2)
+            self.assertEqual(scan.call_count, 4)
+            complete.side_effect = SystemExit("incomplete articles")
+            with self.assertRaisesRegex(SystemExit, "incomplete articles"):
+                verifier.main()
+            with patch.object(sys, "argv", args[:-1] + ["different"]), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    verifier.main()
+
     def test_repeated_excerpt_cannot_gain_coverage_from_two_longer_quotes(self):
         from generation.build_norm_verify import complete_article_errors, full_article_conclusion
         unit = "甲机关；乙机关。"
@@ -647,6 +675,8 @@ class NormVerifyAdvisoryTest(unittest.TestCase):
         self.assertEqual(count,1)
         self.assertIn("RecordCoverageRow.reviewTarget?", driver)
         self.assertIn("code-revision", driver)
+        self.assertIn("private def reportCase1 : IO Unit := do", driver)
+        self.assertIn("def main : IO Unit := do\n  reportCase1", driver)
         self.assertIn("Fixture.rule.reading.source", driver)
         self.assertIn("Fixture.second.reading.source", driver)
         self.assertNotIn("Fixture.other.reading.source", driver)

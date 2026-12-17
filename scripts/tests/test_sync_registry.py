@@ -34,6 +34,19 @@ class LeanScanTests(unittest.TestCase):
         self.assertEqual(sync_registry.strip_lean_comments_and_strings(text), expected)
         self.assertEqual(verify.strip_lean_comments_and_strings(text), expected.replace('"\n\n"', '"\n"'))
 
+    def test_first_line_and_continuations_without_theorems(self):
+        lines = {}
+        result = sync_registry.scan_public_theorems_in_source(
+            "theorem first : True := trivial\r\nnamespace A\r\n@[simp] theorem last : True := trivial",
+            lines=lines)
+        self.assertEqual(result, ["first", "A.last"])
+        self.assertEqual(lines, {"first": 1, "A.last": 3})
+        continued = {}
+        result = sync_registry.scan_public_theorems_in_source(
+            "/- first\nsecond -/ def a := 1", continued_lines=continued)
+        self.assertEqual(result, [])
+        self.assertEqual(continued, {2: 9})
+
     def test_unterminated_spans_and_adjacent_tokens(self):
         strip = sync_registry.strip_lean_comments_and_strings
         for source, expected in [('a/-x-/b--c', 'a b'), ('a"b\\', 'a"'),
