@@ -19,11 +19,11 @@ permissions:
   contents: read
   actions: read
 
-# Different push intervals never share a group. GitHub may replace a pending
-# duplicate, but that duplicate covers exactly the same before/after interval.
+# Keep each before/after interval. The default single pending slot would
+# silently replace intermediate comparisons during a merge burst.
 concurrency:
-  group: review-followup-${{ github.event.before || inputs.before }}-${{ github.event.after || inputs.after }}
-  cancel-in-progress: false
+  group: review-followup-main
+  queue: max
 
 jobs:
   follow-up:

@@ -99,7 +99,9 @@ python scripts/preview_merge.py branch-a branch-b
    python scripts/check_semantics_conformance.py --base "<base-ref>"
    ```
    主干无基线核验使用 `python scripts/verify_all.py --no-base` 与 `python scripts/sync_registry.py --check-semantics-imports`（`check_semantics_conformance.py` 不接受 `--no-base`，全仓盘点请使用 `--inventory`）。CI 的 `verify`（含 `verify-core`、4 路 `verify-regressions` 分片及 PR 上的 `verify-advisory` 建议性诊断）和 `verify-national` 门禁调用同一入口的各阶段。PR 的比较基线取实际检出的合并提交的第一父提交 `HEAD^1`。
-   同一 PR 推送新提交时自动取消旧 CI。仅当合并结果的全部改动命中[文档白名单](../scripts/verification/ci_scope.py)，才跳过 Lean 工具链、编译、公理审计和依赖 Lean 的回归分片，保留 `verify` 与 `verify-national` 两个检查名。注册表、映射、账本、站点、Z3、贡献者名单和文档回归仍须通过。混合改动、无法识别的范围、主干推送和手动运行全部走完整核验。
+   PR 更新或关闭时，取消该 PR 的旧核验。仅当合并结果的全部改动命中[轻量核验清单](../scripts/verification/ci_scope.py)，才跳过 Lean 工具链、编译、公理审计和依赖 Lean 的回归分片，保留 `verify` 与 `verify-national` 两个检查名。注册表、映射、账本、站点、Z3、贡献者名单和文档回归仍须通过。混合改动、无法识别的范围、主干推送和手动运行全部走完整核验。
+
+   清单还允许修改指定的二维码、样式表、CODEOWNERS 和对应的治理测试。增删这些文件、改变权限或混入清单外文件都要完整核验。每天北京时间 03:23 计划运行一次全仓语义架构盘点，也可在 Actions 中手动运行 `Daily Semantics migration inventory`。盘点摘要列出通过数和待复核数。运行失败时请查日志，不得将缺失报告视为检查通过。PR 仍须通过增量架构检查。
 6. **合入后线上巡检**：合入或推送至 `main` 后，跟踪本次触发的工作流并确认均完成 `success`（同时定期关注每周一运行的 `National Z3 replay`）：
    - `Verify Lean 4 Formalization & Corpus Sync`（`.github/workflows/ci.yml`）
    - `Sync Contributors Wall`（`.github/workflows/contributors.yml`）单独定时批量运行，可在 `main` 上手动触发。

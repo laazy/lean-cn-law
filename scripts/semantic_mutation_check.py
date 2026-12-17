@@ -1073,12 +1073,17 @@ def discover_direct_importers(module_rel: str, root: Path = ROOT) -> list[str]:
     ))
 
 
-def _directly_imports(source: str, module_name: str) -> bool:
+def direct_imports(source: str) -> set[str]:
     masked = mask_lean_source(source)
-    return any(
-        module_name in match.group(1).split()
+    return {
+        name
         for match in re.finditer(r"^[ \t]*import\s+([^\n]+)", masked, re.MULTILINE)
-    )
+        for name in match.group(1).split()
+    }
+
+
+def _directly_imports(source: str, module_name: str) -> bool:
+    return module_name in direct_imports(source)
 
 
 def _downstream_unchecked_sources(module_rel: str, root: Path) -> list[str]:

@@ -1,0 +1,68 @@
+name: Daily Semantics migration inventory
+
+on:
+  schedule:
+    - cron: "23 19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: semantics-inventory
+  cancel-in-progress: false
+
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Restore pinned Lean toolchain
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.elan
+          key: elan-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and pinned Lean toolchain
+        run: |
+          if [ ! -x "$HOME/.elan/bin/elan" ]; then
+            curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain | tr -d '\r\n')"
+
+      - name: Compute stable Lake cache input key
+        id: lake-key
+        run: |
+          key=$(python3 scripts/verification/lake_cache_key.py)
+          printf 'key=%s\n' "$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Lake build artifacts
+        uses: actions/cache/restore@v5
+        with:
+          path: .lake/build
+          key: lake-${{ runner.os }}-v2-${{ steps.lake-key.outputs.key }}
+          restore-keys: |
+            lake-${{ runner.os }}-v2-
+
+      - name: Inventory existing Semantics migration debt (advisory)
+        shell: bash
+        run: |
+          report="$RUNNER_TEMP/semantics-inventory.txt"
+          python3 scripts/check_semantics_conformance.py --inventory | tee "$report"
+          {
+            echo '### Semantics 存量迁移盘点（非门禁）'
+            grep '^Semantics architecture:' "$report"
+            echo "PASS: $(grep -c '^ARCHITECTURE PASS ' "$report" || true); REVIEW: $(grep -c '^ARCHITECTURE REVIEW ' "$report" || true)"
+            echo 'See this step log for each module and declaration.'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -349,20 +349,49 @@ def edition_reverse_dependents(changed_owners: set[str], root=ROOT) -> set[str]:
     in unchanged consumers without turning all of their old architecture debt
     into a new required gate.
     """
-    from semantic_mutation_check import discover_direct_importers
-    seen = set()
-    queue = [m.replace(".", "/") + ".lean" for m in changed_owners]
-    same_topics = {p.relative_to(root).as_posix()
-                   for owner in queue if Path(owner).name == "Editions.lean"
-                   for p in (root / owner).parent.rglob("*.lean")}
-    while queue:
-        path = queue.pop()
-        if path in seen:
+    if not changed_owners:
+        return set()
+    from semantic_mutation_check import direct_imports
+
+    # Build the reverse graph once per invocation. Never reuse it across trees.
+    importers: dict[str, set[str]] = {}
+    for path in (root / "CnLaw/Semantics").rglob("*.lean"):
+        relative = path.relative_to(root)
+        if any(part.startswith(".") or part == "__pycache__" for part in relative.parts):
             continue
-        seen.add(path)
-        queue.extend(p for p in discover_direct_importers(path, root)
-                     if p.startswith("CnLaw/Semantics/") and p not in seen)
-    return {p.removesuffix(".lean").replace("/", ".") for p in seen | same_topics}
+        module = ".".join(relative.with_suffix("").parts)
+        for dependency in direct_imports(path.read_text(encoding="utf-8")):
+            importers.setdefault(dependency, set()).add(module)
+    seen = set()
+    queue = list(changed_owners)
+    same_topics = {".".join(p.relative_to(root).with_suffix("").parts)
+                   for owner in changed_owners if owner.endswith(".Editions")
+                   for p in (root / owner.replace(".", "/")).parent.rglob("*.lean")}
+    while queue:
+        module = queue.pop()
+        if module not in seen:
+            seen.add(module)
+            queue.extend(importers.get(module, ()))
+    return seen | same_topics
+
+
+def module_argument(modules):
+    # The caller accepts only dot-separated identifiers. A flat string avoids
+    # a deeply nested List.cons expression in the generated Lean driver.
+    if len(modules) > 64:
+        return '("' + " ".join(modules) + '".splitOn " ")'
+    return "[" + ", ".join(f'"{m}"' for m in modules) + "]"
+
+
+def audit_imports(modules, structural_imports, base, *, inventory):
+    imports = set(modules) | set(structural_imports)
+    # Inventory already includes *every* Semantics file, including every
+    # edition owner, organization and reverse dependent.
+    if not inventory:
+        owners = edition_owner_candidates()
+        changed = changed_edition_candidates(modules, owners, base)
+        imports.update(owners, organization_owner_candidates(), edition_reverse_dependents(changed))
+    return sorted(imports)
 
 
 def module_build_batches(imports, platform=None):
@@ -453,20 +482,20 @@ def main(argv: list[str] | None = None):
         raise ValueError("Unsupported module name in Semantics change")
     # Central owners must be visible even if a parallel definition does not
     # import the pre-existing owner. The checked set remains the diff only.
-    owners = edition_owner_candidates()
-    organization_owners = organization_owner_candidates()
-    changed_owners = changed_edition_candidates(modules, owners, args.base)
     structural_imports, structures, complete_sources = structural_snapshot_inputs()
     registered_catalog = registered_law_catalog_inputs()
-    imports = sorted(set(modules) | owners | organization_owners | edition_reverse_dependents(changed_owners) | set(structural_imports))
+    imports = audit_imports(modules, structural_imports, args.base, inventory=args.inventory)
     for batch in module_build_batches(imports):
         subprocess.run(["lake", "build", "CnLawNormVerify.Conformance", *batch],
                        cwd=ROOT, check=True)
     with tempfile.TemporaryDirectory() as tmp:
+        # Bound just the diagnostic evaluation over the entire catalog.
+        # Imports, proofs and incremental PR checks keep their normal budgets.
         driver = Path(tmp) / "Audit.lean"
         driver.write_text("".join(f"import {m}\n" for m in imports)
                           + "import CnLawNormVerify.Conformance\n"
-                          + "\n#eval auditSemantics [" + ", ".join(f'"{m}"' for m in modules) + "]"
+                          + ("set_option maxHeartbeats 4000000 in\n" if args.inventory else "")
+                          + "#eval auditSemantics " + module_argument(modules)
                           + (' "." true true' if advisory_transition else ' "." true false' if args.inventory else ' "." false false')
                           + ' ' + structures + ' ' + complete_sources + (" true" if new_gate_advisory else "")
                           + f" (registeredCatalog := {registered_catalog})"

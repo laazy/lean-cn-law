@@ -65,6 +65,11 @@ jobs:
           ref: main
           fetch-depth: 1
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/repo_rsi_digest.py
+            /scripts/verification/*transition.json
+            /reports/national_300_skeleton_index.json
 
       - name: Set up Python
         uses: actions/setup-python@v5

@@ -33,6 +33,32 @@ class RegressionShardTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "index"):
             runner.partition(tests, 3, 3)
 
+    def test_each_costly_fixture_runs_once_and_all_cases_still_run(self):
+        tests = []
+        for name in (*runner.SHARED_FIXTURES, "test_other.Cases"):
+            for i in range(8):
+                case = unittest.FunctionTestCase(lambda: None)
+                case.id = lambda n=name, j=i: f"{n}.test_{j}"
+                tests.append(case)
+        for name in (*runner.PROBE_WEIGHTS, "test_future_probe"):
+            case = unittest.FunctionTestCase(lambda: None)
+            case.id = lambda n=name: f"{runner.PROBE_CLASS}.{n}"
+            tests.append(case)
+        groups = [runner.partition(tests, i, 4) for i in range(4)]
+        self.assertTrue(all(any(case.id().startswith(runner.PROBE_CLASS + ".") for case in group)
+                            for group in groups))
+        # Unrelated additions must not move expensive probes to the same worker.
+        ids = [case.id() for case in tests]
+        self.assertEqual(dict(runner.probe_workers(ids, 4)),
+                         dict(runner.probe_workers(["a.b.c", *reversed(ids)], 4)))
+        self.assertCountEqual([case.id() for group in groups for case in group],
+                              [case.id() for case in tests])
+        for name in runner.SHARED_FIXTURES:
+            self.assertEqual(sum(any(case.id().startswith(name + ".") for case in group)
+                                 for group in groups), 1)
+        self.assertTrue(all(any(case.id().startswith("test_other.") for case in group)
+                            for group in groups))
+
     def test_required_aggregate_never_accepts_non_success(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         aggregate = workflow.split("\n  verify:\n", 1)[1].split("\n  verify-national:\n", 1)[0]
@@ -53,8 +79,11 @@ class RegressionShardTests(unittest.TestCase):
         self.assertIn('--index "$SHARD" --count "$SHARD_COUNT"', workflow)
         advisory = workflow.split("\n  verify-advisory:\n", 1)[1].split("\n  verify:\n", 1)[0]
         self.assertIn("if: github.event_name == 'pull_request'", advisory)
-        self.assertEqual(advisory.count("continue-on-error: true"), 2)
-        self.assertIn("check_semantics_conformance.py --inventory", advisory)
+        self.assertEqual(advisory.count("continue-on-error: true"), 1)
+        self.assertNotIn("--inventory", workflow)
+        self.assertIn("check_semantics_conformance.py --base", workflow)
+        for flag in ("--required-base", "--require-complete-base", "--deferrals-base"):
+            self.assertIn("build_norm_verify.py " + flag, advisory)
         self.assertIn("build_norm_verify.py --check", advisory)
         self.assertIn("lake build CnLaw.Generated.NormVerify CnLawNormVerify", advisory)
         shell = shutil.which("sh")

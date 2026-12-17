@@ -3,6 +3,10 @@ name: Publish community site after merge
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/CODEOWNERS"
+      - "scripts/tests/**"
   workflow_dispatch:
 
 permissions: {}

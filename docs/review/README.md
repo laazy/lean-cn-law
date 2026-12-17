@@ -278,7 +278,7 @@ python scripts/verify.py
 - 原题包协议要求保留历史而与无个人信息交付冲突时，该题的 `distribution.status=anonymous_only`；`anonymous-hints.json` 单列只读匿名提示、状态资格、完整影响路径和原因。受影响数仍包括它，不让一条历史阻断其他题包或以后无关区间。历史未变且没有新影响时不重复生成匿名提示；移除仍单列，已确认和仍被认领项仍只提示。
 - `coverage.privacy_projected` 明示两端隐藏了原文的主编号，`counts` 分开列受影响数、受影响且状态可领数、原题包数及仅匿名提示数。声明未解析等比较失败仍是 `incomplete`；可完成的完整比较不因原包分发受限变成永久未完成。公开见证可复算比较，但无法从中恢复署名/理由原文，也不能单凭摘要证明原 Git 来源；核对隐藏材料与原提交的对应关系须可信端点重放。
 
-工作流的 concurrency key 含完整 `before` 和 `after`，不同连续推送不会替换彼此的待执行区间。GitHub 默认会替换同组的旧 pending 运行，即使 `cancel-in-progress` 为 false，因此这里不以 `main` 或 workflow 名单独分组。相同区间副本串行，通过只读 Actions 查询复用仍可下载的完整产物。来源必须是同仓库 main 分支上由推送或手动触发的同一工作流。查询失败时明确未完成。只有比较步骤成功、报告与本次计划的产物标识一致，并且写入可选的安装耗时记录后通过离线复算，才会发布可供复用的完整材料。比较异常退出、清单残缺或复算失败时改用未完成报告。未完成产物的名称包含运行号与尝试次数，允许修复后重放。产物过期后可以重新计算，不把已经过期的链接当作有效交付。[GitHub 并发说明](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)；[artifact 查询接口](https://docs.github.com/en/rest/actions/artifacts)。
+自动复查和手动重放共用一个并发组，每次只运行一个比较任务。`queue: max` 最多保留 100 个等待项。超过上限或任务取消时，请按运行标题中的两个提交号手动补跑。每次比较仍使用原始推送区间。相同区间副本串行，通过只读 Actions 查询复用仍可下载的完整产物。来源必须是同仓库 main 分支上由推送或手动触发的同一工作流。查询失败时明确未完成。只有比较步骤成功、报告与本次计划的产物标识一致，并且写入可选的安装耗时记录后通过离线复算，才会发布可供复用的完整材料。比较异常退出、清单残缺或复算失败时改用未完成报告。未完成产物的名称包含运行号与尝试次数，允许修复后重放。产物过期后可以重新计算，不把已经过期的链接当作有效交付。[GitHub 并发说明](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)；[artifact 查询接口](https://docs.github.com/en/rest/actions/artifacts)。
 
 下载 Actions artifact 后先读 `summary.md` 和 `report.json`，再看快照、比较 JSON 与题包目录。`cost.json` 单列本地阶段耗时；工作流另提供 `toolchain-setup-cost.json`（实际执行过安装步骤时）。保留整个下载包和原始提交号，离线重算应复用包内快照，不用最新仓库材料替换其中一侧。`questions.jsonl` 仅包含已通过当前材料、标识和可用性检查的公开题包。是否支持法学结论仍须人判断。
 

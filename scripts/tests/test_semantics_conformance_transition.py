@@ -14,6 +14,53 @@ import check_semantics_conformance as conformance
 
 
 class SemanticsConformanceTransitionTests(unittest.TestCase):
+    def test_large_catalog_uses_flat_input_in_order(self):
+        names = [f"CnLaw.Semantics.Law.M{i}" for i in range(1600)]
+        argument = conformance.module_argument(names)
+        self.assertEqual(argument, '("' + " ".join(names) + '".splitOn " ")')
+        self.assertEqual(conformance.module_argument(["A", "B"]), '["A", "B"]')
+
+    def test_inventory_does_not_revisit_the_full_import_graph(self):
+        modules = ["CnLaw.Semantics.Law.Owner", "CnLaw.Semantics.Law.Consumer"]
+        with patch.object(conformance, "edition_reverse_dependents", side_effect=AssertionError):
+            self.assertEqual(
+                conformance.audit_imports(modules, ["CnLaw.Kernel.Source"], None, inventory=True),
+                sorted(modules + ["CnLaw.Kernel.Source"]),
+            )
+
+    def test_edition_graph_matches_recursive_imports_and_preserves_siblings(self):
+        import semantic_mutation_check as mutation
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = root / "CnLaw/Semantics"
+            (base / "Law").mkdir(parents=True)
+            files = {
+                "Law/Editions": "",
+                "Law/Sibling": "",
+                "Direct": "import CnLaw.Semantics.Law.Editions CnLaw.Semantics.Cycle",
+                "Transitive": "import CnLaw.Semantics.Direct",
+                "Cycle": "import CnLaw.Semantics.Transitive",
+                "Decoy": "/- import CnLaw.Semantics.Direct -/",
+                "Unrelated": "import CnLaw.Semantics.Law.Sibling",
+            }
+            for name, text in files.items():
+                (base / (name + ".lean")).write_text(text + "\n", encoding="utf-8")
+            with patch.object(mutation, "direct_imports", wraps=mutation.direct_imports) as parse:
+                self.assertEqual(conformance.edition_reverse_dependents(set(), root), set())
+                parse.assert_not_called()
+                got = conformance.edition_reverse_dependents({"CnLaw.Semantics.Law.Editions"}, root)
+                self.assertEqual(parse.call_count, len(files))
+            self.assertEqual(got, {"CnLaw.Semantics." + name for name in (
+                "Law.Editions", "Law.Sibling", "Direct", "Transitive", "Cycle")})
+
+    def test_changed_edition_keeps_unchanged_consumers_and_organization_owners(self):
+        with patch.object(conformance, "edition_owner_candidates", return_value={"Law.Edition"}), \
+             patch.object(conformance, "organization_owner_candidates", return_value={"Law.Organization"}), \
+             patch.object(conformance, "edition_reverse_dependents", return_value={"Law.Consumer"}) as find:
+            got = conformance.audit_imports(["Law.Edition"], ["Kernel.Source"], "main", inventory=False)
+            find.assert_called_once_with({"Law.Edition"})
+            self.assertEqual(got, ["Kernel.Source", "Law.Consumer", "Law.Edition", "Law.Organization"])
+
     def test_module_build_batches_preserve_all_imports_and_platform_budget(self):
         modules = [f"CnLaw.Semantics.Economic.Fixture{i}" for i in range(900)]
         self.assertEqual(conformance.module_build_batches(modules, platform="posix"), [modules])
@@ -274,6 +321,7 @@ class SemanticsConformanceTransitionTests(unittest.TestCase):
             self.assertIn('#eval auditSemantics ["CnLaw.Semantics.Demo"] "." true true', captured_drivers[0])
             self.assertNotIn('"." true', captured_drivers[1])
             for driver in captured_drivers:
+                self.assertNotIn("maxHeartbeats", driver)
                 self.assertIn(f"(registeredCatalog := {conformance.registered_law_catalog_inputs()})", driver)
             self.assertIn("::warning::Pre-#1864 grandfathered PR #1868: 2 Semantics conformance", buf.getvalue())
             self.assertIn("PR #1868", summary_file.read_text(encoding="utf-8"))

@@ -1,4 +1,4 @@
-"""Decide whether a PR merge changes only documentation. Run from the repository root."""
+"""Decide whether a PR merge can use the documentation and governance checks. Run from the repository root."""
 
 import os
 import re
@@ -31,6 +31,20 @@ def is_document(path: str) -> bool:
     }
 
 
+# Existing regular files only. The lightweight job executes this exact
+# governance test and the site checks. New paths and deletions stay full.
+PRESENTATION_FILES = frozenset({
+    ".github/CODEOWNERS",
+    "scripts/tests/test_triage_and_rsi.py",
+    "site/assets/wechat-group-qr.png",
+    "site/wechat/uplocal/qrcode.png",
+    "site/assets/style.css",
+    "site/assets/review.css",
+    "site/assets/cross-review.css",
+    "site/assets/theorem-map/theorem-map.css",
+})
+
+
 def docs_only(event: str, root=".") -> bool:
     if event != "pull_request":
         return False
@@ -45,6 +59,8 @@ def docs_only(event: str, root=".") -> bool:
             return False
         for header, path in zip(records[::2], records[1::2]):
             old, new, _, _, status = header.split()
+            if (old, new, status) == (":100644", "100644", "M") and path in PRESENTATION_FILES:
+                continue
             if (old, new, status) not in {
                 (":000000", "100644", "A"), (":100644", "100644", "M"), (":100644", "000000", "D"),
             } or not is_document(path):

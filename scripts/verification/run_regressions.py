@@ -18,6 +18,41 @@ def cases(suite):
             yield test
 
 
+# Each of these suites builds a real ledger or review snapshot in setUpClass.
+# Keep each fixture on one worker. Balance compiled probes separately.
+SHARED_FIXTURES = (
+    "test_review_evidence.EvidenceTests",
+    "test_review_bindings.BindingTests",
+    "test_defect_ledger.UnifiedDefectLedgerTests",
+    "test_review_pages.ReviewTests",
+)
+
+
+# Relative costs from --durations for the slowest multi-compile probes.
+# Use the same hints on all workers. New or renamed tests default to one unit.
+PROBE_CLASS = "test_semantics_conformance.ConformanceTest"
+PROBE_WEIGHTS = {
+    "test_rule_comparison_theorems_require_grounded_distinct_modeled_rules": 13,
+    "test_pending_rejects_already_registered_keys_and_titles": 11,
+    "test_organization_identity_requires_bound_name_owner": 10,
+    "test_anti_bypass_transition_downgrades_only_new_checks_and_keeps_existing_strict": 9,
+    "test_review_projection_has_distinct_classification_and_still_bound": 9,
+}
+
+
+def probe_workers(ids, count):
+    costs = {}
+    for tid in ids:
+        cls, _, method = tid.rpartition(".")
+        if cls == PROBE_CLASS:
+            costs[tid] = PROBE_WEIGHTS.get(method, 1)
+    loads = [0] * count
+    for tid in sorted(costs, key=lambda key: (-costs[key], key)):
+        worker = loads.index(min(loads))
+        loads[worker] += costs[tid]
+        yield tid, worker
+
+
 def partition(tests, index: int, count: int):
     """Preserve discovery order; interleave sorted IDs for class-level balance."""
     if not 0 <= index < count:
@@ -25,7 +60,18 @@ def partition(tests, index: int, count: int):
     ids = [test.id() for test in tests]
     if len(ids) != len(set(ids)):
         raise ValueError("duplicate test IDs in unittest discovery")
-    selected = set(sorted(ids)[index::count])
+    # Keep the general partitioner usable for small suites and other counts.
+    if count == len(SHARED_FIXTURES) and len(ids) >= 2 * count:
+        owners = {name: i for i, name in enumerate(SHARED_FIXTURES)}
+        fixed = {tid: owners[cls] for tid in ids
+                 if (cls := tid.rpartition(".")[0]) in owners}
+        fixed.update(probe_workers(ids, count))
+    else:
+        fixed = {}
+    if len(ids) - len(fixed) < count:
+        fixed = {}
+    selected = {tid for tid, owner in fixed.items() if owner == index}
+    selected.update(sorted(set(ids) - fixed.keys())[index::count])
     if not selected:
         raise ValueError("empty regression shard")
     return [test for test in tests if test.id() in selected]

@@ -54,8 +54,9 @@ class ConformanceTest(unittest.TestCase):
                 line, _, body = body.partition("\n")
                 user_imports.append(line + "\n")
             source.write_text("import CnLaw.Kernel.LegalModel.Attributes\nimport CnLaw.Semantics.Shared.ActionVocabulary\nimport CnLaw.Generated.ValidityEvents\n" + "".join(user_imports) + "open CnLaw\n" + body, encoding="utf-8")
-            subprocess.run(["lake", "env", "lean", "--root=" + tmp, "-o", str(source.with_suffix(".olean")), str(source)],
-                           cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8")
+            subprocess.run(["lean", "--root=" + tmp, "-o", str(source.with_suffix(".olean")), str(source)],
+                           cwd=ROOT, env={**os.environ, "LEAN_PATH": self.lean_path},
+                           check=True, capture_output=True, text=True, encoding="utf-8")
             driver = root / "Audit.lean"
             driver.write_text("import " + MODULE + "\n" +
                               "import CnLawNormVerify.Discovery\n#eval discoverNormVerify\n" if discover else

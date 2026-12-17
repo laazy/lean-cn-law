@@ -107,7 +107,8 @@ jobs:
             scripts/tests/test_review_ledger.py scripts/tests/test_review_pages.py \
             scripts/tests/test_rsi_review_evidence.py scripts/tests/test_site_build.py \
             scripts/tests/test_sync_contributors.py scripts/tests/test_triage_and_rsi.py \
-            scripts/tests/test_contribution_brief.py scripts/tests/test_human_readability.py
+            scripts/tests/test_contribution_brief.py scripts/tests/test_human_readability.py \
+            scripts/tests/test_triage_coalescing.py scripts/tests/test_publish_community_workflow.py
 
       - name: Cache elan & pinned Lean toolchain
         if: needs.scope.outputs.docs_only != 'true'
@@ -147,13 +148,13 @@ jobs:
 
       - name: Cache Lake build artifacts
         if: needs.scope.outputs.docs_only != 'true'
-        uses: actions/cache@v5
+        id: core-cache
+        uses: actions/cache/restore@v5
         with:
           path: .lake/build
           key: lake-${{ runner.os }}-v2-${{ steps.lake-key.outputs.key }}
           restore-keys: |
             lake-${{ runner.os }}-v2-
-            lake-${{ runner.os }}-
 
       - name: Run full formal verification and axiom audit
         if: needs.scope.outputs.docs_only != 'true'
@@ -162,6 +163,14 @@ jobs:
       - name: Require new Semantics architecture on changed files
         if: needs.scope.outputs.docs_only != 'true' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
         run: python3 scripts/check_semantics_conformance.py --base "$(git rev-parse HEAD^1)"
+
+      - name: Save Lake build artifacts on main
+        if: needs.scope.outputs.docs_only != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.core-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: .lake/build
+          key: ${{ steps.core-cache.outputs.cache-primary-key }}
 
 
   verify-regressions:
@@ -216,7 +225,6 @@ jobs:
           key: lake-${{ runner.os }}-v2-${{ steps.lake-key.outputs.key }}
           restore-keys: |
             lake-${{ runner.os }}-v2-
-            lake-${{ runner.os }}-
 
       - name: Run exhaustive regression shard
         env:
@@ -271,21 +279,6 @@ jobs:
           key: lake-${{ runner.os }}-v2-${{ steps.lake-key.outputs.key }}
           restore-keys: |
             lake-${{ runner.os }}-v2-
-            lake-${{ runner.os }}-
-
-      - name: Inventory existing Semantics migration debt (advisory)
-        if: github.event_name == 'pull_request'
-        continue-on-error: true
-        shell: bash
-        run: |
-          report="$RUNNER_TEMP/semantics-inventory.txt"
-          python3 scripts/check_semantics_conformance.py --inventory | tee "$report"
-          {
-            echo '### Semantics 存量迁移盘点（非门禁）'
-            grep '^Semantics architecture:' "$report"
-            echo "PASS: $(grep -c '^ARCHITECTURE PASS ' "$report" || true); REVIEW: $(grep -c '^ARCHITECTURE REVIEW ' "$report" || true)"
-            echo 'See this step log for each module and declaration.'
-          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Determine bounded transition for new NormVerify gates
         id: normverify-transition
@@ -332,7 +325,7 @@ jobs:
             exit 1
           fi
 
-  # Only a classified documentation PR can omit both Lean-dependent workers.
+  # Only a classified documentation, static asset or governance PR can omit both Lean-dependent workers.
   verify:
     runs-on: ubuntu-latest
     needs: [scope, verify-core, verify-regressions, verify-advisory]
@@ -366,9 +359,9 @@ jobs:
     needs: scope
     runs-on: ubuntu-latest
     steps:
-      - name: Record the documentation-only exemption for this required check
+      - name: Record the lightweight PR exemption for this required check
         if: needs.scope.outputs.docs_only == 'true'
-        run: echo "Documentation only. No national Lean inputs changed." >> "$GITHUB_STEP_SUMMARY"
+        run: echo "Presentation or governance checks. No national Lean inputs changed." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Checkout repository
         if: needs.scope.outputs.docs_only != 'true'
@@ -400,7 +393,8 @@ jobs:
 
       - name: Cache National Lake build artifacts
         if: needs.scope.outputs.docs_only != 'true'
-        uses: actions/cache@v5
+        id: national-cache
+        uses: actions/cache/restore@v5
         with:
           path: .lake/build
           key: lake-national-${{ runner.os }}-${{ hashFiles('lean-toolchain', 'lakefile.toml', 'lake-manifest.json', 'CnLaw/Kernel/**/*.lean', 'CnLawNational/**/*.lean', 'CnLawNational.lean') }}
@@ -410,6 +404,14 @@ jobs:
       - name: Verify 300-statute CnLawNational library & axiom audit
         if: needs.scope.outputs.docs_only != 'true'
         run: python3 scripts/verify_all.py --stage national
+
+      - name: Save National Lake build artifacts on main
+        if: needs.scope.outputs.docs_only != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.national-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: .lake/build
+          key: ${{ steps.national-cache.outputs.cache-primary-key }}
 
   report-sync-results:
     # Rulesets ignore workflow_dispatch job checks. Report their actual results

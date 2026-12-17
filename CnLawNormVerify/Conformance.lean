@@ -720,6 +720,9 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
     (registeredCatalog : List (String × String) := [])
     (antiBypassAdvisory : Bool := false) : MetaM Unit := do
   let env ← getEnv
+  -- Keep the original iteration order. Membership is queried for every
+  -- declaration in the environment, including unrelated imported libraries.
+  let selectedModules := Std.HashSet.ofList modules
   let mut errors : Array String := #[]
   let mut roots : Array Name := #[]
   let mut incomplete : Std.HashMap String (Array String) := {}
@@ -734,7 +737,7 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
     for decl in editionFamilyTag.ext.getModuleEntries env i do
       let ty ← Meta.whnf (← getConstInfo decl).type
       let some identity := ty.getAppArgs[0]?.bind Expr.constName? | do
-        if modules.contains m then
+        if selectedModules.contains m then
           validityIncomplete := validityIncomplete.insert m
             ((validityIncomplete.getD m #[]).push
               s!"{decl}: legal_edition_family requires a named identity type, not an applied or anonymous type")
@@ -755,7 +758,7 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
       families := families.push ⟨m, decl, identity, instrument, keys,
         titles.all (fun n => !n.title.trimAscii.isEmpty)⟩
   for family in families do
-    unless modules.contains family.moduleName do continue
+    unless selectedModules.contains family.moduleName do continue
     let duplicate := families.any (fun f =>
       (f.instrument == family.instrument || f.identityType == family.identityType) &&
         f.declaration != family.declaration)
@@ -808,7 +811,7 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
         (← Meta.mkAppM ``LegalModel.supporting #[mkConst decl])
       let complete ← Meta.evalExpr (Option Bool) (mkApp (mkConst ``Option [0]) (mkConst ``Bool))
         (← Meta.mkAppM ``LegalModel.readingCompleteness #[mkConst decl])
-      if modules.contains m then
+      if selectedModules.contains m then
         for src in ⟨p,q⟩ :: support do
           let full := NormSemanticsPilot.verifiedCompleteSource? src structures completeSources
           match NormSemanticsPilot.quotationCoverage src full with
@@ -822,7 +825,7 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
               ((validityIncomplete.getD m #[]).push s!"{decl}: {message}")
       let related := p.law :: support.map (·.provision.law)
       for family in families do
-        if modules.contains family.moduleName then
+        if selectedModules.contains family.moduleName then
           for prov in p :: support.map (·.provision) do
             if prov.law == .registered family.instrument && !family.keys.contains prov.edition then
               validityIncomplete := validityIncomplete.insert family.moduleName
@@ -832,15 +835,15 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
         let owner := moduleOf env identity
         let message := s!"{decl}: scoped edition {identity} lacks one centralized family for its bound legal source"
         if hasRegisteredIdentity related then
-          if modules.contains m then
+          if selectedModules.contains m then
             validityIncomplete := validityIncomplete.insert m
               ((validityIncomplete.getD m #[]).push message)
-          else if modules.contains owner then
+          else if selectedModules.contains owner then
             validityIncomplete := validityIncomplete.insert owner
               ((validityIncomplete.getD owner #[]).push message)
-        else if modules.contains m then
+        else if selectedModules.contains m then
           IO.println s!"REVIEW pending law identity: {message}"
-      if modules.contains m then
+      if selectedModules.contains m then
         let mut seenPending : Std.HashSet String := {}
         for prov in p :: support.map (·.provision) do
           if let some msg := registeredPendingDiagnostic? registeredInstruments registeredTitles prov then
@@ -848,12 +851,12 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
               seenPending := seenPending.insert msg
               antiBypassIssues := antiBypassIssues.insert m ((antiBypassIssues.getD m #[]).push
                 s!"{decl}: {msg}")
-      if modules.contains m && (p.edition.trimAscii.isEmpty || !knownEdition p || !familyEditionKnown families p || !support.all (fun s => !s.provision.edition.trimAscii.isEmpty && knownEdition s.provision && familyEditionKnown families s.provision)) then
+      if selectedModules.contains m && (p.edition.trimAscii.isEmpty || !knownEdition p || !familyEditionKnown families p || !support.all (fun s => !s.provision.edition.trimAscii.isEmpty && knownEdition s.provision && familyEditionKnown families s.provision)) then
         validityIncomplete := validityIncomplete.insert m ((validityIncomplete.getD m #[]).push
           s!"{decl}: unregistered edition for known legal source family")
       if complete == some true && validAnchor p q && support.all (fun s => validAnchor s.provision s.quotation) then
         roots := roots.push decl
-      else if modules.contains m then
+      else if selectedModules.contains m then
         incomplete := incomplete.insert m ((incomplete.getD m #[]).push s!"{decl}: incomplete interpretation/source")
         let atEffectPosition := CnLaw.Generated.ValidityEvents.reviewed.any (fun row =>
           row.source.provision.law == p.law && row.source.provision.article == p.article &&
@@ -870,7 +873,7 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
   let mut mixedClaims : Array (String × Provision × Name) := #[]
   for decl in roots do
     let m := moduleOf env decl
-    unless modules.contains m do continue
+    unless selectedModules.contains m do continue
     let modelType ← Meta.whnf (← getConstInfo decl).type
     let target ← Meta.whnf modelType.getAppArgs[0]!
     let isDirective := target.isConstOf ``CnLaw.TemporalValidity.Directive
@@ -955,7 +958,7 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
       let c ← getConstInfo decl
       let mappingType ← Meta.whnf c.type
       if mappingType.isAppOf ``LegalModel.EnumerationProjection then
-        if modules.contains m then
+        if selectedModules.contains m then
           incomplete := incomplete.insert m ((incomplete.getD m #[]).push
             s!"{decl}: review projection must use norm_projection, not legal_model")
         continue
@@ -968,7 +971,7 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
           if termsPresent then
             mapped := mapped.insert n
             roots := roots.push decl
-            if modules.contains m then
+            if selectedModules.contains m then
               let values ← listConstructorValues (← Meta.mkAppM ``LegalModel.expected #[mkConst n])
               for (c, value) in values do
                 mappedConstructors := mappedConstructors.insert c
@@ -995,9 +998,9 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
                       incomplete := incomplete.insert m ((incomplete.getD m #[]).push s!"{decl}: unmapped shared action value {c}")
                   else
                     incomplete := incomplete.insert m ((incomplete.getD m #[]).push s!"{decl}: action value {c} has no unique source-bound Shared action adapter")
-          else if modules.contains m then
+          else if selectedModules.contains m then
             incomplete := incomplete.insert m ((incomplete.getD m #[]).push s!"{decl}: canonical terms missing from model quotation")
-        else if modules.contains m then
+        else if selectedModules.contains m then
           incomplete := incomplete.insert m ((incomplete.getD m #[]).push s!"{decl}: enumeration mapping must reference a complete model in the same topic")
   -- Independent review descriptors have their own classification, and their
   -- dependent target must be the exact complete legal model in the same topic.
@@ -1007,7 +1010,7 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
     for decl in projectionTag.ext.getModuleEntries env i do
       let ty ← Meta.whnf (← getConstInfo decl).type
       if ty.isConstOf ``LegalModel.HistoricalQuotationProjection then
-        if modules.contains m then
+        if selectedModules.contains m then
           let declared ← Meta.evalExpr (List SourceText)
             (mkApp (mkConst ``List [0]) (mkConst ``SourceText))
             (← Meta.mkAppM ``LegalModel.HistoricalQuotationProjection.sources #[mkConst decl])
@@ -1026,7 +1029,7 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
               s!"{decl}: historical projection must use exact sources of complete local models")
         continue
       unless ty.isAppOf ``LegalModel.EnumerationProjection do
-        if modules.contains m then
+        if selectedModules.contains m then
           incomplete := incomplete.insert m ((incomplete.getD m #[]).push
             s!"{decl}: norm_projection requires an EnumerationProjection")
         continue
@@ -1035,7 +1038,7 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
           -- Validate association but never mark arbitrary test dependencies as
           -- source-bound normative models.
           continue
-      if modules.contains m then
+      if selectedModules.contains m then
         incomplete := incomplete.insert m ((incomplete.getD m #[]).push
           s!"{decl}: review projection must name a complete model in the same topic")
   -- Identity maps are proof-indexed by the exact bound organization model;
@@ -1060,7 +1063,7 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
           distinctions := pair :: distinctions
           roots := roots.push decl
           continue
-      if modules.contains m then
+      if selectedModules.contains m then
         newOrganizationIssues := newOrganizationIssues.insert m ((newOrganizationIssues.getD m #[]).push
           s!"{decl}: organization distinction requires a complete source-bound identity distinction")
     for decl in organizationUseTag.ext.getModuleEntries env i do
@@ -1070,7 +1073,7 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
           organizationUses := organizationUses.insert mapping ((organizationUses.getD mapping #[]).push decl)
           roots := roots.push decl
           continue
-      if modules.contains m then
+      if selectedModules.contains m then
         newOrganizationIssues := newOrganizationIssues.insert m ((newOrganizationIssues.getD m #[]).push
           s!"{decl}: organization use must reference a complete local EnumerationMapping")
   for i in [:env.header.moduleNames.size] do
@@ -1100,7 +1103,7 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
                   let otherModule := moduleOf env otherMapping
                   let message := s!"{decl}: duplicate organization key {key} with {otherMapping}; reuse {otherOwner}"
                   for affected in [m, otherModule].eraseDups do
-                    if modules.contains affected then
+                    if selectedModules.contains affected then
                       newOrganizationIssues := newOrganizationIssues.insert affected
                         ((newOrganizationIssues.getD affected #[]).push message)
               if !key.isEmpty && defs.length == 1 && !conflict then
@@ -1120,13 +1123,13 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
                         if other != current && !distinctions.contains (other,current) && !distinctions.contains (current,other) then
                           let message := s!"{decl}: registered organization name {name} already identifies {oldDecl}; reuse the definition or bind distinct identity evidence"
                           for affected in [m, moduleOf env oldDecl].eraseDups do
-                            if modules.contains affected then
+                            if selectedModules.contains affected then
                               newOrganizationIssues := newOrganizationIssues.insert affected
                                 ((newOrganizationIssues.getD affected #[]).push message)
                   organizationNames := organizationNames.insert name (previousNames.push (ref,decl))
                 roots := roots.push decl
                 continue
-      if modules.contains m then
+      if selectedModules.contains m then
         newOrganizationIssues := newOrganizationIssues.insert m ((newOrganizationIssues.getD m #[]).push
           s!"{decl}: organization mapping requires one source-bound identity and nonconflicting canonical name evidence")
   -- When a reviewed mapping explicitly uses the exact registered organization
@@ -1135,7 +1138,7 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
   -- Other words are not guessed to be legal organization names.
   for i in [:env.header.moduleNames.size] do
     let m := env.header.moduleNames[i]!.toString
-    unless modules.contains m do continue
+    unless selectedModules.contains m do continue
     for decl in modelTag.ext.getModuleEntries env i do
       let ty ← Meta.whnf (← getConstInfo decl).type
       unless ty.isAppOf ``LegalModel.EnumerationMapping do continue
@@ -1165,7 +1168,7 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
     let c ← getConstInfo decl
     let m := moduleOf env decl
     let modelType ← Meta.whnf c.type
-    if modules.contains m && modelType.isAppOf ``LegalModel then
+    if selectedModules.contains m && modelType.isAppOf ``LegalModel then
       let meaningType ← Meta.whnf modelType.getAppArgs[0]!
       if (meaningType.isConstOf ``CnLaw.Organization.OrgId ||
           meaningType.isConstOf ``CnLaw.Organization.OrgType) && !organizationModels.contains decl then
@@ -1184,7 +1187,7 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
   let mut metadataOwners := families.map (fun f => (f.instrument, f.moduleName))
   for (n, c) in env.constants.toList do
     let m := moduleOf env n
-    if modules.contains m then
+    if selectedModules.contains m then
       byModule := byModule.insert m ((byModule.getD m #[]).push (n, c))
     if ordinary m then
       if let .defnInfo info := c then
@@ -1210,10 +1213,16 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
           unless metadataOwners.contains (instrument, m) do
             metadataOwners := metadataOwners.push (instrument, m)
   for (law, owner) in metadataOwners do
-    if modules.contains owner && metadataOwners.any (fun other => other.1 == law && other.2 != owner) then
+    if selectedModules.contains owner && metadataOwners.any (fun other => other.1 == law && other.2 != owner) then
       validityIncomplete := validityIncomplete.insert owner
         ((validityIncomplete.getD owner #[]).push
           s!"{owner}: multiple edition owners for instrument {law}")
+  -- Index the same rendered names used by the driver once per audit.
+  let mut moduleIndex : Std.HashMap String (Array Name) := {}
+  for name in env.header.moduleNames do
+    let key := name.toString
+    if selectedModules.contains key then
+      moduleIndex := moduleIndex.insert key ((moduleIndex.getD key #[]).push name)
   for m in modules do
     let before := errors.size
     errors := errors ++ incomplete.getD m #[]
@@ -1233,8 +1242,8 @@ unsafe def auditSemantics (modules : List String) (sourceRoot : String := ".") (
       errors := errors ++ antiBypass
     -- Follow the actual per-module import DAG, not the union across unrelated
     -- modules in a full inventory.
-    let mut imports := env.header.moduleNames.filter (fun n => n.toString == m)
-    if let some idx := (env.header.moduleNames.find? (fun n => n.toString == m)).bind env.getModuleIdx? then
+    let mut imports := moduleIndex.getD m #[]
+    if let some idx := imports[0]?.bind env.getModuleIdx? then
       for imp in env.header.moduleData[idx]!.imports do
         if let some depIdx := env.getModuleIdx? imp.module then
           if (env.getDeprecatedModuleByIdx? depIdx).isSome then

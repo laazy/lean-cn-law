@@ -3,6 +3,10 @@ name: Sync Status & Generated Registries
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/CODEOWNERS"
+      - "scripts/tests/**"
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
