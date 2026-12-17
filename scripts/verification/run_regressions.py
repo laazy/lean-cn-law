@@ -78,6 +78,11 @@ def partition(tests, index: int, count: int):
         owners = {name: i for i, name in enumerate(SHARED_FIXTURES)}
         owners.update({
             "test_constitution_history.ConstitutionHistoryTests": 0,
+            # The core cache already contains TimePeriod and its statutory bridge.
+            "test_creditor_revocation_deadline.CreditorRevocationDeadlineTests": 0,
+            # One full corpus setup and a single workbench fixture.
+            "test_outdated_reference_scan.RealCorpusOutdatedReferenceTests": 2,
+            "test_review_proof_bindings.IntegrationTests": 1,
             "test_theorem_map.PageTests": 1,
             "test_theorem_map.BuildTests": 2,
             "test_review_ledger.ReviewLedgerTests": 3,
@@ -110,7 +115,7 @@ def partition(tests, index: int, count: int):
 # Only balance work within each original shard. Keep class fixtures intact.
 REPLAY_MODULES = {
     "test_review_followup", "test_review_followup_integrity", "test_review_followup_live",
-    "test_review_binding_auto", "test_review_binding_registry", "test_lean_inventory",
+    "test_review_binding_auto", "test_review_binding_registry",
     "test_semantic_counterexample_agent", "test_ji_authority_audit",
 }
 CORPUS_MODULES = {

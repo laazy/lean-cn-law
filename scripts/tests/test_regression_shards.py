@@ -46,6 +46,19 @@ class RegressionShardTests(unittest.TestCase):
 
         suite = [case(f"test_module.{cls}.test_{i:02}") for cls in ("A", "B") for i in range(14)]
         first = owners(suite)
+        deadline = "test_creditor_revocation_deadline.CreditorRevocationDeadlineTests"
+        probe = case(f"{deadline}.test_one_year_deadline_and_following_day")
+        with_deadline = owners([probe, *suite])
+        self.assertIn(with_deadline.pop(probe.id()), (0, 2))
+        self.assertEqual(with_deadline, first)
+        for fixture, expected in (
+            ("test_outdated_reference_scan.RealCorpusOutdatedReferenceTests", 2),
+            ("test_review_proof_bindings.IntegrationTests", 1),
+        ):
+            group = [case(f"{fixture}.test_{i}") for i in range(8)]
+            assigned = owners(suite + group)
+            self.assertEqual({assigned[test.id()] for test in group}, {expected})
+            self.assertEqual({k: assigned[k] for k in first}, first)
         inserted = owners([case("test_before.C.test_1"), *reversed(suite)])
         self.assertEqual({key: inserted[key] for key in first}, first)
         removed = owners(suite[1:])
@@ -154,7 +167,14 @@ class RegressionShardTests(unittest.TestCase):
             trace = (Path(".lake/build/ir") / submodule).with_suffix(".c.hash")
             (root / trace).parent.mkdir(parents=True)
             (root / trace).write_bytes(b"trace")
+            bridge_dep = Path("CnLaw/Semantics/CivilCommercial/GeneralProvisions/CivilTimeLimits")
+            (seed / bridge_dep).parent.mkdir(parents=True)
+            (seed / bridge_dep).with_suffix(".lean").touch()
+            olean = (Path(".lake/build/lib/lean") / bridge_dep).with_suffix(".olean")
+            (root / olean).parent.mkdir(parents=True)
+            (root / olean).write_bytes(b"deadline")
             ci.seed_lake(root, seed)
+            self.assertEqual((seed / olean).read_bytes(), b"deadline")
             self.assertFalse((seed / national).exists())
             self.assertEqual((seed / trace).read_bytes(), b"trace")
             self.assertFalse((seed / module.with_name("Deleted.olean")).exists())

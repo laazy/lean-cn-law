@@ -58,6 +58,15 @@ SEED_PATTERNS = (
     "CnLaw/Semantics/Shared/*", "CnLaw/Semantics/Constitution/*",
     "CnLaw/Generated/Constitutional/LegislationLaw2015", "CnLaw/Generated/Social/LaborContractLaw2007",
     "CnLaw/Semantics/Administrative/CivilAirDefense/Liability",
+    # The Article 541 probe builds the shared deadline bridge on the core
+    # runner. Seed its non-shared imports too. Lake checks every target again.
+    "CnLaw/Semantics/CivilCommercial/GeneralProvisions/CivilTimeLimits",
+    "CnLaw/Semantics/CivilCommercial/GeneralProvisions/StatutoryTimePeriod",
+    "CnLaw/Semantics/CivilCommercial/GeneralProvisions/PrescriptionSuspensionWindow",
+    "CnLaw/Semantics/CivilCommercial/Contracts/CreditorRevocation",
+    "CnLaw/Semantics/CivilCommercial/Bills/BillLimitationPeriods",
+    "CnLaw/Semantics/Administrative/AdministrativePenalty/Limitation",
+    "CnLaw/Semantics/Procedural/CivilProcedure/RetrialApplicationWindow",
     "CnLawNational/N/Helpers", "CnLawNational/S/Helpers",
     "CnLawNational/N/Constitution/S001", "CnLawNational/S/Constitution/S001",
     "CnLawNational/N/Constitution/S001/*", "CnLawNational/S/Constitution/S001/*",

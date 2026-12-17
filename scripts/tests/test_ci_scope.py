@@ -288,19 +288,36 @@ class WorkflowTests(unittest.TestCase):
         raw_lines = [line.strip() for line in run_match.group(1).splitlines() if line.strip() and not line.strip().startswith("#")]
         unfolded = re.sub(r"\\\n\s*", " ", "\n".join(raw_lines))
         commands = [shlex.split(cmd, comments=True) for cmd in unfolded.splitlines() if cmd.strip()]
-        unittest_cmds = [cmd for cmd in commands if cmd[:3] == ["python3", "-m", "unittest"]]
-        self.assertEqual(len(unittest_cmds), 1, f"Expected one python3 -m unittest command, got: {commands}")
-        unittest_args = set(unittest_cmds[0][3:])
-        for required_test in (
+        # Check both failure paths, including the exit code of the background worker.
+        self.assertEqual(commands[:5], [
+            ["{"], ["python3", "scripts/verify_all.py", "--stage", "checks", "--ci"], ["}", "&"],
+            ["checks_pid=$!"], ["status=0"],
+        ])
+        self.assertEqual(commands[6:], [["wait", "$checks_pid", "||", "status=1"], ["exit", "$status"]])
+        command = commands[5]
+        self.assertEqual(command[:2], ["printf", r"%s\0"])
+        self.assertEqual(command[-10:], [
+            "|", "xargs", "-0", "-n1", "-P4", "python3", "-m", "unittest", "||", "status=1",
+        ])
+        # Every documentation suite must be passed to unittest exactly once.
+        self.assertCountEqual(command[2:-10], (
             "scripts/tests/test_ci_scope.py",
-            "scripts/tests/test_site_build.py",
-            "scripts/tests/test_repo_infra.py",
-            "scripts/tests/test_triage_and_rsi.py",
-            "scripts/tests/test_rsi_review_evidence.py",
             "scripts/tests/test_contribution_brief.py",
+            "scripts/tests/test_edition_links.py",
             "scripts/tests/test_human_readability.py",
-        ):
-            self.assertIn(required_test, unittest_args)
+            "scripts/tests/test_judicial_links.py",
+            "scripts/tests/test_legislation_coverage.py",
+            "scripts/tests/test_publish_community_workflow.py",
+            "scripts/tests/test_reader_navigation.py",
+            "scripts/tests/test_repo_infra.py",
+            "scripts/tests/test_review_ledger.py",
+            "scripts/tests/test_review_pages.py",
+            "scripts/tests/test_rsi_review_evidence.py",
+            "scripts/tests/test_site_build.py",
+            "scripts/tests/test_sync_contributors.py",
+            "scripts/tests/test_triage_and_rsi.py",
+            "scripts/tests/test_triage_coalescing.py",
+        ))
         for lane, job in (("core", core), ("national", national)):
             self.assertNotIn("needs:", job)
             self.assertIn("fetch-depth: 2", job)
