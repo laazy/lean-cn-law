@@ -437,6 +437,14 @@ class MutationOperatorTests(unittest.TestCase):
 
 
 class DownstreamDiscoveryTests(unittest.TestCase):
+    def test_missing_import_avoids_lexing_but_candidates_are_checked(self):
+        with patch.object(smc, "mask_lean_source", wraps=smc.mask_lean_source) as mask:
+            self.assertFalse(smc._directly_imports("import Other", "Target"))
+            mask.assert_not_called()
+            self.assertFalse(smc._directly_imports("-- import Target", "Target"))
+            self.assertTrue(smc._directly_imports("import /- Other -/ Target", "Target"))
+            self.assertEqual(mask.call_count, 2)
+
     def test_real_bridge_uses_generated_witness_entry(self) -> None:
         self.assertEqual(
             smc.discover_direct_importers("CnLaw/Semantics/Shared/StatutoryTimePeriodBridge.lean"),

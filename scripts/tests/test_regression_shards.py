@@ -1,7 +1,9 @@
 """Exhaustive selection and required-check contract for parallel regression CI."""
 import importlib.util
 import os
-import shutil
+import tempfile
+from unittest.mock import patch
+import textwrap
 from pathlib import Path
 import subprocess
 import sys
@@ -59,55 +61,67 @@ class RegressionShardTests(unittest.TestCase):
         self.assertTrue(all(any(case.id().startswith("test_other.") for case in group)
                             for group in groups))
 
-    def test_required_aggregate_never_accepts_non_success(self):
-        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
-        aggregate = workflow.split("\n  verify:\n", 1)[1].split("\n  verify-national:\n", 1)[0]
-        self.assertIn("needs: [scope, verify-core, verify-regressions, verify-advisory]", aggregate)
-        self.assertIn("if: always()", aggregate)
-        self.assertIn("SCOPE: ${{ needs.scope.result }}", aggregate)
-        self.assertIn("DOCS_ONLY: ${{ needs.scope.outputs.docs_only }}", aggregate)
-        self.assertIn("CORE: ${{ needs.verify-core.result }}", aggregate)
-        self.assertIn("REGRESSIONS: ${{ needs.verify-regressions.result }}", aggregate)
-        self.assertIn("ADVISORY: ${{ needs.verify-advisory.result }}", aggregate)
-        self.assertIn("EVENT: ${{ github.event_name }}", aggregate)
-        gate = "\n".join(line.strip() for line in aggregate.split("run: |", 1)[1].splitlines())
-        self.assertIn('pull_request) test "$ADVISORY" = success ;;', gate)
-        self.assertIn('push|workflow_dispatch) test "$ADVISORY" = skipped ;;', gate)
-        self.assertIn("needs: [verify, verify-national]", workflow)
-        self.assertIn("SHARD: ${{ strategy.job-index }}", workflow)
-        self.assertIn("SHARD_COUNT: ${{ strategy.job-total }}", workflow)
-        self.assertIn('--index "$SHARD" --count "$SHARD_COUNT"', workflow)
-        advisory = workflow.split("\n  verify-advisory:\n", 1)[1].split("\n  verify:\n", 1)[0]
-        self.assertIn("if: github.event_name == 'pull_request'", advisory)
-        self.assertEqual(advisory.count("continue-on-error: true"), 1)
-        self.assertNotIn("--inventory", workflow)
-        self.assertIn("check_semantics_conformance.py --base", workflow)
-        for flag in ("--required-base", "--require-complete-base", "--deferrals-base"):
-            self.assertIn("build_norm_verify.py " + flag, advisory)
-        self.assertIn("build_norm_verify.py --check", advisory)
-        self.assertIn("lake build CnLaw.Generated.NormVerify CnLawNormVerify", advisory)
-        shell = shutil.which("sh")
-        if not shell:
-            return  # CI is POSIX; retain the structural assertions on native Windows.
-        def passes(event, core, regressions, advisory_result, *, docs="false", scope="success"):
-            result = subprocess.run([shell, "-ec", gate], stdout=subprocess.DEVNULL,
-                env={**os.environ, "SCOPE": scope, "DOCS_ONLY": docs, "CORE": core, "REGRESSIONS": regressions,
-                     "ADVISORY": advisory_result, "EVENT": event}, check=False)
-            return result.returncode == 0
+    @unittest.skipUnless(os.name == "posix", "Ubuntu workflow")
+    def test_two_jobs_cover_every_shard_and_propagate_failures(self):
+        from scripts.verification import run_ci_workers as ci
 
-        statuses = ("success", "failure", "cancelled", "skipped")
-        for event in ("pull_request", "push", "workflow_dispatch"):
-            for core in statuses:
-                for regressions in statuses:
-                    for advisory_result in statuses:
-                        expected_advisory = "success" if event == "pull_request" else "skipped"
-                        self.assertEqual(passes(event, core, regressions, advisory_result),
-                            core == regressions == "success" and advisory_result == expected_advisory)
-                        self.assertEqual(passes(event, core, regressions, advisory_result, docs="true"),
-                            event == "pull_request" and core == "success" and regressions == advisory_result == "skipped")
-        for scope in ("failure", "cancelled", "skipped"):
-            self.assertFalse(passes("pull_request", "success", "success", "success", scope=scope))
-            self.assertFalse(passes("pull_request", "success", "skipped", "skipped", docs="true", scope=scope))
+        self.assertEqual(sorted(i for group in ci.SHARDS.values() for i in group), list(range(4)))
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        with patch.object(ci, "regress") as regress:
+            with self.assertRaises(ValueError):
+                ci.run("core", "true", "wrong")
+            regress.assert_not_called()
+            for lane, indices in ci.SHARDS.items():
+                for failed in indices:
+                    def simulate(index, sha):
+                        self.assertEqual(sha, head)
+                        if index == failed:
+                            raise RuntimeError("failed worker")
+                    regress.side_effect = simulate
+                    with self.assertRaisesRegex(RuntimeError, "failed worker"):
+                        ci.run(lane, "true", head)
+                regress.side_effect = None
+                with self.assertRaises(subprocess.CalledProcessError):
+                    ci.run(lane, "false\ntrue", head)
+
+    @unittest.skipUnless(os.name == "posix", "Ubuntu workflow")
+    def test_workflow_commands_require_gates_and_preserve_advisory_status(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        self.assertNotIn("--inventory", workflow)
+        self.assertIn("needs: [verify, verify-national]", workflow)
+        script = textwrap.dedent(workflow.split("core <<'CHECKS'\n")[1].split("\n          CHECKS")[0])
+        with tempfile.TemporaryDirectory() as temp:
+            def run(event, transition, fail=""):
+                stub = r"""
+                git() { echo base; }
+                lake() { return 0; }
+                python3() {
+                    echo "$@" >> "$RUNNER_TEMP/commands"
+                    if [[ -n "$FAIL" && "$*" == *"$FAIL"* ]]; then return 1; fi
+                    return 0
+                }
+                """
+                log = Path(temp) / "commands"
+                log.write_text("")
+                result = subprocess.run(["bash", "-eo", "pipefail", "-c", stub + script],
+                    env={**os.environ, "GITHUB_EVENT_NAME": event, "TRANSITION": transition,
+                         "FAIL": fail, "RUNNER_TEMP": temp, "GITHUB_STEP_SUMMARY": os.devnull},
+                    capture_output=True, text=True)
+                return result.returncode, log.read_text()
+
+            for transition, gates in (("true", ["--deferrals-base"]),
+                                      ("false", ["--required-base", "--require-complete-base"])):
+                status, commands = run("pull_request", transition)
+                self.assertEqual(status, 0)
+                for flag in ["--stage core-proofs", "--base", *gates]:
+                    self.assertIn(flag, commands)
+                    self.assertNotEqual(run("pull_request", transition, flag)[0], 0)
+                for flag in ("--report", "--check"):
+                    self.assertIn(flag, commands)
+                    self.assertEqual(run("pull_request", transition, flag)[0], 0)
+            self.assertNotEqual(run("pull_request", "")[0], 0)
+            self.assertNotEqual(run("workflow_dispatch", "", "--base")[0], 0)
+            self.assertEqual(run("push", ""), (0, "scripts/verify_all.py --stage core-proofs\n"))
 
 
 if __name__ == "__main__":

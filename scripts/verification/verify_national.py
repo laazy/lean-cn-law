@@ -25,6 +25,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from verification.check_semantics_conformance import module_build_batches  # noqa: E402
 from sync_registry import AUDIT_DIRECTIVE_RE, scan_public_theorems_in_source  # noqa: E402
 from verify import (  # noqa: E402
     lean_cmd,
@@ -149,13 +150,11 @@ def main() -> int:
     check_purity(files)
 
     modules = national_lean_modules()
-    # Build every enumerated module explicitly in bounded batches (avoids Windows CreateProcess 32 KB cmd limit)
-    # so orphan modules cannot escape compilation.
-    batch_size = 120
-    for start in range(0, len(modules), batch_size):
-        chunk = modules[start : start + batch_size]
-        run_cmd(lean_cmd("lake build " + " ".join(chunk)))
-    run_cmd(lean_cmd("lake build CnLawNational"))
+    # Submit one Lake graph where possible, retaining orphan modules and
+    # the explicit root target even when the root source is missing.
+    targets = list(dict.fromkeys([*modules, "CnLawNational"]))
+    for batch in module_build_batches(targets):
+        run_cmd(lean_cmd("lake build " + " ".join(batch)))
 
     public_theorems, audited = collect_native_national_theorems(modules)
     print(f"Verified CnLawNational/AxiomAudit.lean matches all {len(public_theorems)} native public theorems.")

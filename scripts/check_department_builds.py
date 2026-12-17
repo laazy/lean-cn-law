@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify that each department target builds its own pilot and the shared kernel."""
 
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import shlex
@@ -44,7 +45,7 @@ def main() -> None:
     sources = [ROOT / name for name in package_files]
     sources.extend((ROOT / "CnLaw").rglob("*.lean"))
 
-    for target in PILOTS:
+    def build(target: str) -> None:
         with TemporaryDirectory(prefix=f"{target}-") as scratch:
             project = Path(scratch)
             for source in sources:
@@ -65,6 +66,12 @@ def main() -> None:
 
             check_department_artifacts(build_dir / "lib/lean", target)
             print(f"{target}: pilot and kernel built in isolation.")
+
+    # Each pilot uses a private source tree and build directory. Leave room
+    # for Lean's own parallelism and propagate failures from every worker.
+    workers = min(len(PILOTS), max(1, (os.cpu_count() or 1) // 2))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        list(pool.map(build, PILOTS))
 
 
 if __name__ == "__main__":

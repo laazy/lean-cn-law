@@ -294,89 +294,70 @@ def validate_semantics_reachability(
     return expected_mods
 
 
+# Search spans in C. Delimiters are interpreted only in the current lexical
+# state, so e.g. a quote in a comment never consumes a later declaration.
+_LEAN_OPEN = re.compile(r'--[^\n]*|/-|"')
+_LEAN_BLOCK = re.compile(r'/-|-/')
+_LEAN_STRING = re.compile(r'\\.|"', re.DOTALL)
+
+
 def strip_lean_comments_and_strings(
     text: str, *, continued_lines: dict[int, int | None] | None = None,
+    preserve_escaped_newlines: bool = True,
 ) -> str:
     """Strip comments and strings, optionally mapping continued lines to where source resumes.
 
     Keys are 1-based lines that start inside a block comment or string. Values
     are zero-based columns after its closing delimiter, or None if it stays open.
+    The purity scan historically consumes escaped newlines inside strings.
     """
     out: list[str] = []
-    n = len(text)
-    i = 0
-    block_depth = 0
-    in_line_comment = False
-    in_string = False
-    line_no = 1
-    line_start = 0
+    pos = 0
+    line = 1
+    while opener := _LEAN_OPEN.search(text, pos):
+        out.append(text[pos:opener.start()])
+        if continued_lines is not None:
+            line += text.count("\n", pos, opener.start())
+        pos = opener.end()
+        if text[opener.start()] == "-":
+            continue  # The trailing newline belongs to the next code span.
 
-    while i < n:
-        ch = text[i]
-        nxt = text[i + 1] if i + 1 < n else ""
-        if continued_lines is not None and (ch == "\n" or (in_string and ch == "\\" and nxt == "\n")):
-            line_no += 1
-            line_start = i + (1 if ch == "\n" else 2)
-            if in_string or block_depth > 0:
-                continued_lines[line_no] = None
-
-        if in_line_comment:
-            if ch == "\n":
-                in_line_comment = False
-                out.append("\n")
-            i += 1
-            continue
-
-        if block_depth > 0:
-            if ch == "/" and nxt == "-":
-                block_depth += 1
-                i += 2
-            elif ch == "-" and nxt == "/":
-                block_depth -= 1
-                i += 2
-                if block_depth == 0 and continued_lines is not None and continued_lines.get(line_no, 0) is None:
-                    continued_lines[line_no] = i - line_start
-            else:
-                if ch == "\n":
-                    out.append("\n")
-                i += 1
-            continue
-
-        if in_string:
-            if ch == "\\" and i + 1 < n:
-                if nxt == "\n":
-                    out.append("\n")
-                i += 2
-            elif ch == '"':
-                in_string = False
-                out.append('"')
-                i += 1
-                if continued_lines is not None and continued_lines.get(line_no, 0) is None:
-                    continued_lines[line_no] = i - line_start
-            else:
-                if ch == "\n":
-                    out.append("\n")
-                i += 1
-            continue
-
-        if ch == "-" and nxt == "-":
-            in_line_comment = True
-            i += 2
-            continue
-        if ch == "/" and nxt == "-":
-            out.append(" ")  # A block comment separates adjacent Lean tokens.
-            block_depth = 1
-            i += 2
-            continue
-        if ch == '"':
-            in_string = True
+        start = pos
+        closed = False
+        escaped = 0
+        string = opener[0] == '"'
+        if string:
             out.append('"')
-            i += 1
-            continue
-
-        out.append(ch)
-        i += 1
-
+            for token in _LEAN_STRING.finditer(text, start):
+                if token[0] == '"':
+                    pos = token.end()
+                    closed = True
+                    break
+                if not preserve_escaped_newlines and token[0] == "\\\n":
+                    escaped += 1
+        else:
+            out.append(" ")  # Block comments separate adjacent Lean tokens.
+            depth = 1
+            for token in _LEAN_BLOCK.finditer(text, start):
+                depth += 1 if token[0] == "/-" else -1
+                if not depth:
+                    pos = token.end()
+                    closed = True
+                    break
+        if not closed:
+            pos = len(text)
+        breaks = text.count("\n", start, pos)
+        if breaks:
+            out.append("\n" * (breaks - escaped))
+            if continued_lines is not None:
+                for number in range(line + 1, line + breaks + 1):
+                    continued_lines[number] = None
+                line += breaks
+                if closed:
+                    continued_lines[line] = pos - text.rindex("\n", start, pos) - 1
+        if string and closed:
+            out.append('"')
+    out.append(text[pos:])
     return "".join(out)
 
 
@@ -439,6 +420,8 @@ def scan_public_theorems_in_source(
     ns_parts: list[str] = []
     out: list[str] = []
 
+    line_start = 0
+    line_number = 1
     for m in _LEAN_SCAN_RE.finditer(cleaned):
         if m.group("ns"):
             parts = _split_lean_name_parts(m.group("ns_name"))
@@ -485,7 +468,10 @@ def scan_public_theorems_in_source(
             name = _canonicalize_lean_name(full_parts)
             out.append(name)
             if lines is not None:
-                lines[name] = 1 + cleaned.count("\n", 0, m.start("thm_name"))
+                offset = m.start("thm_name")
+                line_number += cleaned.count("\n", line_start, offset)
+                line_start = offset
+                lines[name] = line_number
 
     if cache is not None:
         cache[source] = tuple(out)

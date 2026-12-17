@@ -249,20 +249,21 @@ class WorkflowTests(unittest.TestCase):
             if "path: .lake/build" in step:
                 self.assertNotIn("actions/cache@", step)
 
-    def test_scope_is_shared_and_only_lean_steps_are_omitted(self):
+    def test_both_required_checks_classify_before_running_pr_code(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn("git show HEAD^1:scripts/verification/ci_scope.py", workflow)
-        self.assertEqual(workflow.count("    needs: scope\n"), 4)
-        core = workflow.split("\n  verify-core:\n")[1].split("\n  verify-regressions:\n")[0]
+        self.assertEqual(workflow.count("git show HEAD^1:scripts/verification/ci_scope.py"), 2)
+        self.assertNotIn("needs: scope", workflow)
+        core = workflow.split("\n  verify:\n")[1].split("\n  verify-national:\n")[0]
         national = workflow.split("\n  verify-national:\n")[1].split("\n  report-sync-results:\n")[0]
         for stage in ("topic --ci", "regenerate", "checks --ci"):
             step = next(s for s in core.split("      - name:") if f"--stage {stage}" in s)
-            self.assertNotIn("needs.scope.outputs.docs_only", step)
+            self.assertNotIn("steps.changes.outputs.docs_only", step)
         doc_reg_step = next(
             s for s in core.split("      - name:")
             if s.lstrip().startswith("Check documentation, site and governance regressions")
         )
-        self.assertRegex(doc_reg_step, r"(?m)^        if:\s*needs\.scope\.outputs\.docs_only == 'true'\s*$")
+        self.assertRegex(doc_reg_step, r"(?m)^        if:\s*steps\.changes\.outputs\.docs_only == 'true'\s*$")
         run_match = re.search(r"(?m)^        run:\s*\|\s*\n((?:          .*\n?)+)", doc_reg_step)
         self.assertIsNotNone(run_match, "Missing multiline run block in docs_only regression step")
         raw_lines = [line.strip() for line in run_match.group(1).splitlines() if line.strip() and not line.strip().startswith("#")]
@@ -281,10 +282,13 @@ class WorkflowTests(unittest.TestCase):
             "scripts/tests/test_human_readability.py",
         ):
             self.assertIn(required_test, unittest_args)
-        for job in ("verify-regressions", "verify-advisory"):
-            header = workflow.split(f"\n  {job}:\n")[1].split("    runs-on:")[0]
-            self.assertIn("needs.scope.outputs.docs_only != 'true'", header)
+        for lane, job in (("core", core), ("national", national)):
+            self.assertNotIn("needs:", job)
+            self.assertIn("fetch-depth: 2", job)
+            self.assertLess(job.index('python3 -I "$RUNNER_TEMP/ci_scope.py"'),
+                            job.index("python3 scripts/"))
+            self.assertIn(f"run_ci_workers.py {lane} ", job)
         for step in (core + national).split("      - name:"):
             if any(key in step for key in ("elan", "actions/cache", "lake_cache_key", "--stage core-proofs",
                                            "--stage departments", "--stage national", "check_semantics_conformance")):
-                self.assertIn("if: needs.scope.outputs.docs_only != 'true'", step)
+                self.assertIn("if: steps.changes.outputs.docs_only != 'true'", step)

@@ -1083,7 +1083,9 @@ def direct_imports(source: str) -> set[str]:
 
 
 def _directly_imports(source: str, module_name: str) -> bool:
-    return module_name in direct_imports(source)
+    # Masking only replaces characters with whitespace. A missing literal
+    # cannot become an import, but every hit still needs the full lexer.
+    return module_name in source and module_name in direct_imports(source)
 
 
 def _downstream_unchecked_sources(module_rel: str, root: Path) -> list[str]:

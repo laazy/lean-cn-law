@@ -109,72 +109,10 @@ def lean_file_path(path: pathlib.PurePath, *, platform: str | None = None) -> st
 
 
 def strip_lean_comments_and_strings(text: str) -> str:
-    """Remove nested Lean block comments `/- ... -/`, `--` line comments, and string literals."""
-    out: list[str] = []
-    n = len(text)
-    i = 0
-    block_depth = 0
-    in_line_comment = False
-    in_string = False
+    """Retain the purity scanner's handling of escaped string newlines."""
+    from sync_registry import strip_lean_comments_and_strings as strip
 
-    while i < n:
-        ch = text[i]
-        nxt = text[i + 1] if i + 1 < n else ""
-
-        if in_line_comment:
-            if ch == "\n":
-                in_line_comment = False
-                out.append("\n")
-            i += 1
-            continue
-
-        if block_depth > 0:
-            if ch == "/" and nxt == "-":
-                block_depth += 1
-                i += 2
-            elif ch == "-" and nxt == "/":
-                block_depth -= 1
-                i += 2
-            else:
-                if ch == "\n":
-                    out.append("\n")
-                i += 1
-            continue
-
-        if in_string:
-            if ch == "\\" and i + 1 < n:
-                i += 2
-            elif ch == '"':
-                in_string = False
-                out.append('"')
-                i += 1
-            else:
-                if ch == "\n":
-                    out.append("\n")
-                i += 1
-            continue
-
-        if ch == "-" and nxt == "-":
-            in_line_comment = True
-            i += 2
-            continue
-        if ch == "/" and nxt == "-":
-            # Lean treats a block comment as whitespace, even without spaces
-            # around it. Preserve the boundary between the surrounding tokens.
-            out.append(" ")
-            block_depth = 1
-            i += 2
-            continue
-        if ch == '"':
-            in_string = True
-            out.append('"')
-            i += 1
-            continue
-
-        out.append(ch)
-        i += 1
-
-    return "".join(out)
+    return strip(text, preserve_escaped_newlines=False)
 
 
 def verify_corpus_checksums() -> None:

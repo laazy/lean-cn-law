@@ -15,6 +15,33 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import sync_registry  # noqa: E402
 
 
+class LeanScanTests(unittest.TestCase):
+    def test_nested_comments_escapes_and_offsets(self):
+        import verify
+
+        text = ('-- /- ignored\nnamespace A\n/- outer\n/- " -/ nested\n-/theorem one : True := trivial\n'
+                'def s := "a\\\n\\"/-\n--"\n/- closed -/ theorem two : True := trivial\n'
+                'theorem three : True := trivial\nend A\n')
+        continued, lines = {}, {}
+        names = sync_registry.scan_public_theorems_in_source(
+            text, lines=lines, continued_lines=continued)
+        self.assertEqual(names, ["A.one", "A.two", "A.three"])
+        self.assertEqual(lines, {"A.one": 5, "A.two": 9, "A.three": 10})
+        self.assertEqual(continued, {4: None, 5: 2, 7: None, 8: 3})
+        expected = ('\nnamespace A\n \n\ntheorem one : True := trivial\n'
+                    'def s := "\n\n"\n  theorem two : True := trivial\n'
+                    'theorem three : True := trivial\nend A\n')
+        self.assertEqual(sync_registry.strip_lean_comments_and_strings(text), expected)
+        self.assertEqual(verify.strip_lean_comments_and_strings(text), expected.replace('"\n\n"', '"\n"'))
+
+    def test_unterminated_spans_and_adjacent_tokens(self):
+        strip = sync_registry.strip_lean_comments_and_strings
+        for source, expected in [('a/-x-/b--c', 'a b'), ('a"b\\', 'a"'),
+                                 ('a/-/-x-/\nignored', 'a \n'), ('a"b\\\n', 'a"\n'),
+                                 ('a"\\\\"b', 'a""b'), ('a/-x-//-y-/b', 'a  b')]:
+            self.assertEqual(strip(source), expected, source)
+
+
 class TopicTargetTests(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()

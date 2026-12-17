@@ -42,6 +42,19 @@ from verify_national import (  # noqa: E402
 
 
 class TestNationalLayer12(unittest.TestCase):
+    def test_batched_build_preserves_orphans_and_requires_the_root_once(self):
+        import verify_national as verify
+
+        for modules in (["CnLawNational.Orphan"], ["CnLawNational.Orphan", "CnLawNational"]):
+            with mock.patch.object(verify, "national_lean_files", return_value=["fixture"]), \
+                 mock.patch.object(verify, "check_purity"), \
+                 mock.patch.object(verify, "national_lean_modules", return_value=modules), \
+                 mock.patch.object(verify, "run_cmd") as run, \
+                 mock.patch.object(verify, "collect_native_national_theorems", side_effect=StopIteration):
+                with self.assertRaises(StopIteration):
+                    verify.main()
+                run.assert_called_once_with(verify.lean_cmd("lake build CnLawNational.Orphan CnLawNational"))
+
     def test_nested_audit_name_is_a_regular_national_module(self) -> None:
         import verify_national
 
