@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 import shlex
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -118,6 +119,28 @@ class RepoInfraTests(unittest.TestCase):
             (ROOT / "results/unified_defects_ledger.json").read_bytes(),
             "site/assets/defects_ledger.json and results/unified_defects_ledger.json must match; "
             "topic PRs should leave both untouched at base and let post-merge sync-status.yml refresh them.",
+        )
+
+    def test_all_tracked_text_files_committed_with_lf(self) -> None:
+        listing = subprocess.run(
+            ["git", "ls-files", "--eol", "-z"],
+            cwd=ROOT, check=True, capture_output=True,
+        )
+        offenders = []
+        for record in listing.stdout.decode("utf-8", "surrogateescape").split("\0"):
+            if not record:
+                continue
+            meta, _, rel = record.partition("\t")
+            index_eol = meta.split()[0] if meta.split() else ""
+            if index_eol in ("i/crlf", "i/mixed"):
+                offenders.append(f"{rel} ({meta.strip()})")
+        self.assertEqual(
+            offenders,
+            [],
+            "Tracked text files must be committed with LF line endings, as required by "
+            "`.gitattributes` (`* text=auto eol=lf`). A CRLF blob here means the commit "
+            "path bypassed git's clean filters (e.g. API or plumbing commit); rewrite the "
+            "file with LF and commit it through a normal git commit.",
         )
 
     def test_agents_md_remains_timeless_constitution(self) -> None:

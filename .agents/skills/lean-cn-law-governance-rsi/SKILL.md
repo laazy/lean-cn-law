@@ -1,15 +1,27 @@
 ---
 name: lean-cn-law-governance-rsi
-description: "维护者与负责人平等共治及全仓协作体检与持续改进（RSI 巡检、排查 PR 积压与协作瓶颈、追踪社区反馈与过渡窗口、拍板重要决策并提炼清理 docs/decisions.md）。Flat maintainer & lead governance and recursive self-improvement for lean-cn-law."
+description: "维护者与负责人日常共治与协作体检（处理开放 PR 积压、清理或回应 Issue 与 Discussion、对账归档 Project #1、巡检兄弟仓库与 CI 队列、成员准入、落地治理想法、RSI 自进化与提炼 docs/decisions.md）。Everyday flat maintainer & lead governance, PR/Issue/Discussion/Project/CI/multi-repo stewardship, and RSI for lean-cn-law."
 ---
 
 # 维护者与负责人共治及协作持续改进 / Maintainer & Lead Governance & RSI
 
 本项目采用**扁平化平等共治**。所有贡献者一律平等；**每一位社区 Maintainer 以及部门法、单部法律、技术、社区等各类负责人，都与 GitHub Owner 具有同等的治理与主导地位——请直接把 Maintainer 与负责人当作仓库的共同 Owner**。
 
-任何 Maintainer、负责人及其协作 Agent 都可以自主运行本技能开展全仓协作体检与持续改进（Recursive Self-Improvement，简称 RSI）：定位重复出现的协作摩擦、疏通排队积压的 PR、在专长与同行共识范围内自主拍板重要决策并记录入 [`docs/decisions.md`](../../../docs/decisions.md)，**不要把本应由维护者团队共同推进的治理、架构判断或路线拍板单点丢给某一位特定 Owner**。
+维护者与负责人通过协作体检与持续改进（Recursive Self-Improvement，简称 RSI）处理积压，把已确认的决定和理由写入 [`docs/decisions.md`](../../../docs/decisions.md)。
 
 每轮先复查上一轮改进的实际效果，再推进一个当前最突出的瓶颈；用维护者团队共同确认的路线图和决策记录判断价值。
+
+## 零、维护者与授权 Agent 的七项常态治理职责
+
+维护者与负责人共同承担日常治理。Agent 依据本次授权选择相关任务，账号权限本身不扩大授权。
+
+1. **PR 审合一体清淤**：优先处理已收敛绿灯、被旧提交 `CHANGES_REQUESTED` 锁死、填补全国 300 部法律空白或高杠杆基础设施的 Ready PR；外部 Fork 先通读完整差异确认安全再放行 CI；按[独立审查第 6 步](../lean-cn-law-pr-review/SKILL.md)核对条件，及时合入或说明暂缓原因和下一步。巡检中同步排查 CI 全绿或静置 ≥24 小时的 Draft PR，可温和留言提醒作者点击 **Ready for review**（或执行 `gh pr ready`），同时严守 [`AGENTS.md`](../../../AGENTS.md) 第四条第 2 款，绝不擅自接管或合入他人的 Draft PR。
+2. **路线图防跑偏与反内耗巡检**：对照[`docs/ROADMAP.md`](../../../docs/ROADMAP.md)核查全国 300 部法律覆盖缺口、待人工复核线索进展以及司法解释、实务案例与跨省市地方法规扩展占比，及时引导避免单法重复刷 PR 或脱离主线的工具内耗。
+3. **GitHub Project #1 对账与归档**：把已合入主干的卡片及时同步至 `Done / 已完成` 或 `Legal Review / 待法学复核`，补挂核心跟踪 Issue，必要时运行 `python scripts/archive_project_done.py --apply` 归档已完成卡片，保持看板轻量准确。
+4. **Open Issues 零晾晒推进**：逐一核对主干已完整落地的 Issue 并写清成果总结后关闭；补全缺失的部门/赛道标签；当天回应新提报的工程故障单与 `#442`–`#449` 法学复核评论，不让社区声音石沉大海。
+5. **Open Discussions 收拢落地**：清零长期未回复的社区提问与提案，将已成熟的共识转为可执行的 Issue 或 PR，与发起人确认后收拢确已结案或被新议题取代的旧讨论。
+6. **组织兄弟仓库与自动化健康体检**：同步巡检 `cn-law-files` 语料与版权边界 PR、`lean4terms`、`lean-cn-law.github.io` 官网部署记录，以及主仓 Actions 队列拥堵与失败工作流，定位卡点并直接排障。
+7. **成员推荐**：可根据 PR、法学复核、有效 Issue 或 Discussion 推荐人选。贡献者墙仅供查找线索。扩大准入范围须由维护者明确共决并记录，Agent 发出具体邀请前须获明确授权。
 
 ## 一、读回上轮承诺、采样队列与巡检全仓健康度
 
@@ -52,9 +64,10 @@ gh api repos/lean-cn-law/lean-cn-law/codeowners/errors
 ## 三、维护者自主决策与决策日志提炼
 
 1. **面向当前维护者/负责人的三行简报**：运行结束时直接用三行说明——上轮复测结果、当前最核心瓶颈、本轮已交付证据与下轮检查点。常规修复、跨 PR 疏通与任务推进在工作队列直接落地，无需向上层层汇报。
-2. **平等拍板，不把决策推给单人**：
-   - 凡涉及架构规范、核心模块、核验规则、复核流程、公众呈现、路线优先级或公开发现定性的重要取舍，**由具备相应专长的 Maintainer 与负责人直接拍板，或在 PR / Discussion 中与同行形成共识后落地**；实质法学分歧交由法学背景维护者与领域专家把关。
-   - 仅在确实存在需跨组对齐的重大方向取舍、维护者间分歧僵持，或涉及 GitHub 组织级行政权限（域名、协议、仓库归属）时，列出至多三项清晰选项（依据、推荐方案、代价与替代方案）提请协同拍板；没有就写“本轮无需跨组协调”。
+2. **区分日常执行和治理决策**
+   - 在本次授权内直接办理常规修复、看板对账、已解决 Issue 关闭并留痕。合并遵循独立审查第 6 步。
+   - [维护者手册](../../../docs/maintainer-playbook.md)中的默示同意方案待维护者明确确认并记录后方可使用。此前不得将沉默当作授权。
+   - 权限、核心门禁、项目方向、许可和兼容承诺须显式共决。实质法学争议交具备法学背景的维护者和专家裁断。
 3. **持续提炼全体维护者的关键决策并保持 `docs/decisions.md` 精炼**：
    - **中文单语定位**：[`docs/decisions.md`](../../../docs/decisions.md) 主要面向 **AI Agent 与社区维护者/负责人**，统一采用精炼中文单语书写，无需中英双写（面向外部人类读者的 `README`、官网与公开报告才保持中英双语）。
    - **平等覆盖全体维护者并定期去冗**：凡由任意 Maintainer 或负责人拍板、或经同行审查合入确立并影响后续协作的重大决定，均应提炼写入 [`docs/decisions.md`](../../../docs/decisions.md)（写明日期、主导/共识维护者、决定内容、核心理由、适用范围与出处链接），并同步更新受影响的指南与技能；定期合并清理已被取代或冗余的旧条目（保留可追溯链接），使决策日志始终清晰精炼。

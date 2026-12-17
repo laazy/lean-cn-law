@@ -254,7 +254,7 @@ def check_no_sorry_or_custom_axiom(replays: list[pathlib.Path] | None = None) ->
     lean_files = sorted((ROOT / "CnLaw").rglob("*.lean")) + [ROOT / "CnLaw.lean", ROOT / "Main.lean"]
     lean_files.extend(replays or [])
     bad_hits: list[str] = []
-    sorry_pat = re.compile(r"\b(sorry|admit|native_decide)\b")
+    sorry_pat = re.compile(r"\b(sorry|sorryAx|admit|native_decide)\b")
     axiom_pat = re.compile(r"(?:^|\s)(?:(?:private|protected|noncomputable|@\[[^\]]*\])\s+)*axiom\s+")
 
     for f in lean_files:
@@ -264,13 +264,16 @@ def check_no_sorry_or_custom_axiom(replays: list[pathlib.Path] | None = None) ->
             continue
         cleaned = strip_lean_comments_and_strings(raw)
         if sorry_pat.search(cleaned):
-            bad_hits.append(f"{f.relative_to(ROOT)}: contains sorry/admit/native_decide")
+            bad_hits.append(f"{f.relative_to(ROOT)}: contains sorry/sorryAx/admit/native_decide")
         if "axiom" in cleaned and axiom_pat.search(cleaned):
             bad_hits.append(f"{f.relative_to(ROOT)}: contains custom axiom declaration")
 
     if bad_hits:
         raise RuntimeError("Forbidden proof placeholders found:\n  " + "\n  ".join(bad_hits))
-    print(f"Verified {len(lean_files)} Lean files: 0 sorry/admit, 0 custom axiom declarations.")
+    print(
+        f"Verified {len(lean_files)} Lean files: 0 sorry/sorryAx/admit, "
+        "0 custom axiom declarations."
+    )
 
 
 def verify_scanner_matches_native_inventory(

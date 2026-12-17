@@ -42,6 +42,7 @@ class VerifyAllTests(unittest.TestCase):
             ("scripts/check_department_builds.py",),
             ("scripts/verify.py",),
             ("scripts/verify_national.py",),
+            ("scripts/verify_norm_verify_audit.py",),
         ])
         self.run.reset_mock()
         workflow = (verify_all.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
@@ -79,9 +80,10 @@ class VerifyAllTests(unittest.TestCase):
                 self.assertEqual(observed[:2], generated)
                 self.assertCountEqual(observed[2:4], local[:2])
                 self.assertCountEqual(observed[4:8], local[2:6])
-                self.assertEqual(observed[8:], local[6:-2] + [
+                self.assertEqual(observed[8:], local[6:-3] + [
                     ("scripts/verify.py", "--external-regressions"),
                     ("scripts/verify_national.py",),
+                    ("scripts/verify_norm_verify_audit.py",),
                 ])
         self.git.assert_not_called()
 

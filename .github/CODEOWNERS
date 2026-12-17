@@ -44,6 +44,9 @@
 
 # General documentation & bilingual web portal
 /docs/ @laazy @WenjieChenfromChina @alexfanzong
+# Clear documentation reviewers only for routine bilingual mapping shards.
+/docs/mapping/
+/docs/en/mapping/
 /site/ @LianghongMo @Acfufu
 # Keep the site reviewers and include the community lead on both WeChat QR images.
 /site/assets/wechat-group-qr.png @LianghongMo @Acfufu @crazywoola

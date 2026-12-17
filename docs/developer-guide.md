@@ -30,7 +30,7 @@ lean-cn-law/
 │   ├── build_review.py     # 生成在线及离线复核页、试点页
 │   ├── generation/site_output.py # 按需写入文件、生成 Pages 发布目录并检查本地链接
 │   ├── repo_rsi_digest.py  # 维护者协同治理体检（RSI）摘要与高信噪比 Issue/PR 标签分流引擎
-│   ├── sync_contributors.py # 汇总提交、PR、Issue 及讨论与逐行审查评论的作者，刷新网站与双语 README 贡献者墙
+│   ├── sync_contributors.py # 汇总提交、PR、Issue、评论、Discussion 及公开 Project #1 卡片的作者，刷新网站与双语 README 贡献者墙
 │   ├── test_labor_corpus.py # 官网抓取范围及局部废止回归测试
 │   ├── tests/              # 官网正文抽取、民事语料防篡改、贡献者同步与仓库基建单元测试（目录布局见 scripts/README.md，含 generation/、verification/、reporting/）
 │   ├── check_semantics_conformance.py # Semantics 架构、法源、版别与 scripts/**/*.lean 边界的增量门禁（驱动 CnLawNormVerify/Conformance.lean）
@@ -50,7 +50,7 @@ lean-cn-law/
 └── .github/                # CI 验证（ci.yml）、Pages 部署（pages.yml）、贡献者同步（contributors.yml）与 Issue/PR 模板
 ```
 
-**严禁手改文件**：`CnLaw/Generated/*.lean`、`CnLaw/Generated/**/*.lean`、`CnLaw.lean`、`CnLaw/AxiomAudit.lean`、`reports/skeleton_audit.json`、`results/*`、`site/assets/defects_ledger.json`、`site/defects/*.html`、`site/en/defects/*.html`、`site/research/*.html`、`site/docs/*.html`（除手写 `about-lean.html` 外）、`data/theorem_map_article_texts.json`、`data/theorem_map_coverage_snapshot.json`、`site/assets/theorem-map/{progress,explain}-data.js`、`site/{,en/}theorem-map/index.html`，以及 `README*.md`、`docs/{,en/}STATUS.md`、`docs/{,en/}legal-mapping.md` 和 `site/{,en/}index.html` 中由自动化脚本维护的标记区块。
+**严禁手改文件**：`CnLaw/Generated/*.lean`、`CnLaw/Generated/**/*.lean`、`CnLaw.lean`、`CnLaw/AxiomAudit.lean`、`CnLawNational/AxiomAudit.lean`、`CnLawNormVerify/AxiomAudit.lean`、`reports/skeleton_audit.json`、`results/*`、`site/assets/defects_ledger.json`、`site/defects/*.html`、`site/en/defects/*.html`、`site/research/*.html`、`site/docs/*.html`（除手写 `about-lean.html` 外）、`data/theorem_map_article_texts.json`、`data/theorem_map_coverage_snapshot.json`、`site/assets/theorem-map/{progress,explain}-data.js`、`site/{,en/}theorem-map/index.html`，以及 `README*.md`、`docs/{,en/}STATUS.md`、`docs/{,en/}legal-mapping.md` 和 `site/{,en/}index.html` 中由自动化脚本维护的标记区块。
 
 ---
 
@@ -74,7 +74,7 @@ python scripts/check_semantics_conformance.py --base "<base-ref>"
 
 在 `main` 上执行无基线核验时，安装相同依赖后运行 `python scripts/verify_all.py --no-base` 与 `python scripts/sync_registry.py --check-semantics-imports`（`check_semantics_conformance.py` 为增量差异门禁，不接受 `--no-base`；全仓盘点请使用 `--inventory`）。PR 的 CI 核验使用实际检出的合并提交的第一父提交 `HEAD^1`。
 
-`scripts/verify_all.py` 是全量验收入口，覆盖注册表、缺陷台账、站点、Z3 边界反例、贡献者墙、部门隔离冷构建、核心库与全国库。其中 `scripts/verify.py` 是核心核验套件，主要包括以下 8 项：
+`scripts/verify_all.py` 是全量验收入口，覆盖注册表、缺陷台账、站点、Z3 边界反例、贡献者墙、部门隔离冷构建、核心库、全国库，以及独立验证层与跨层 advisory 桥的公理审计。其中 `scripts/verify.py` 是核心核验套件，主要包括以下 8 项：
 1. 现行及历史语料整文件 SHA-256 核验（对比 `corpus/manifest.json`），逐一核对逐条语料目录中的所有文件；对 `fetch_corpus.SPECS` 中配置官方来源的文本，另行核对固定正文指纹及来源、版本元数据，并保留民事司法解释专项检查；
 2. `scripts/tests/` 单元测试套件；
 3. `build_skeleton.py --check` 与 `sync_contributors.py --check`（离线同步一致性检查）；
@@ -87,6 +87,8 @@ python scripts/check_semantics_conformance.py --base "<base-ref>"
 定理清单以 Lean 给出的完整名称为准，支持跨行声明、Unicode 标识符、`«转义名称»`、命名空间和 `_root_`；`private theorem`、结构的证明字段投影及编译器生成的辅助定理不计入显式公开定理。源码中的每个显式公开声明都必须与编译后元数据的声明位置对应，缺少对应项会失败。当前支持标准声明及命名空间、section、mutual、`in` 等已列明的命令形式；自定义命令宏、`run_cmd` 和其他未支持的命令会明确报错，不会静默跳过。本检查不声称支持任意 Lean 元编程。
 
 递归上限检查覆盖上述源码模块、审计清单及判例回放。模块根作用域内的独立 `set_option maxRecDepth` 会报告文件、行和列，即使命令之前已有声明。源码模块和判例回放仍可在 `section`、`namespace` 或限于当前命令的 `in` 作用域内设置该选项。注释、字符串和其他选项不触发此检查。
+
+`CnLawNormVerify/AxiomAudit.lean` 是第三套审计清单，与上述两套并列：它覆盖独立验证层 `CnLawNormVerify/**` 与带 `-- @norm-verify-advisory` 标记的跨层 advisory 桥，由 `scripts/generation/build_norm_verify_audit.py` 从固定 Git 树生成，门禁为 `scripts/verification/verify_norm_verify_audit.py`（即 `verify_all.py --stage norm-verify`）。该门禁先从 Git 树枚举全部被跟踪的 `.lean` 对象并要求每个对象落入唯一声明的审计范围，新增未分类路径按路径报错；无清单的范围必须记录理由，没有替代检查的研究回放源在台账中显式记为 `GAP` 而非豁免，`COVERAGE_EXCEPTIONS` 逐项记录例外范围、原因、替代检查与尚未覆盖的部分。生成清单与门禁按名比对同一公开定理集合并一致后才把清单作为内核命令执行：内核可枚举模块的定理名由编译器环境元数据独立重新推导；扫描器覆盖对象的名字枚举在生成器与门禁两侧共用仓库扫描器，其独立证据是内核执行的实际 `#print axioms` 输出。其中携带 `#guard` 的生成桥、携带 `#guard` 的 `CnLawNormVerify/Adapter.lean` 与使用 `export` 的 `CnLawNormVerify/Comparison.lean` 不在内核清单枚举的既有命令白名单内，公开定理名改由仓库扫描器提供，审计记录仍以内核执行的 `#print axioms` 输出为准；该白名单与核心库共用，未为此放宽。核心库与全国库任何模块以任意空白或 `import all` 形式 `import CnLawNormVerify` 都会失败，仅允许 `CnLaw/Generated/**/NormVerify.lean` 形态的 advisory 桥接模块导入；对无标记模块添加 advisory 标记会被门禁拒绝，不能借此绕过内核清单。门禁还会拒绝被修改、未跟踪、被索引标记隐藏或改名为非 `.lean` 的源文件，因为内核证据必须描述固定 Git 树。
 
 `CnLaw/AxiomAudit.lean` 是仅含导入、注释和 `#print axioms` 的审计清单；定义、字符串载体或其他命令均会被拒绝。使用完整声明名登记审计；Lean 原生解析器负责名称规范化，例如 `Example.«plain»` 与 `Example.plain` 相同，而 `Example.«a.b»` 与 `Example.a.b` 不同。实际输出按规范名称逐项核对。
 

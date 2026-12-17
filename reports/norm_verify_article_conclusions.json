@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "revision": "ea6e365ca8736dca078cef97262f98b16c4b8023",
-  "inputFingerprint": "328b127a40984ae83264059c8e071c97aae63b9be30ac2d033cf9eb189729ae9",
+  "revision": "9c3200aa9be4f2fd6ffed59d000399d6f6aa96ea",
+  "inputFingerprint": "7b37e87dcfa54cbc4dae647afea381f39856a4e4124d39b840bdb274bd922a7c",
   "selection": "discovered",
   "articles": [
     {
@@ -2614,6 +2614,166 @@
     {
       "law": "cn_02_033",
       "edition": "2025-10-28",
+      "article": 15,
+      "suffix": 0,
+      "snapshotSha256": "0b239e7cc312e813535ea57741412c91d630cdece9b0f0bf9bb19c196420e1e9",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Constitutional.VillageElection.Procedure"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_02_033",
+      "edition": "2025-10-28",
+      "article": 16,
+      "suffix": 0,
+      "snapshotSha256": "0b239e7cc312e813535ea57741412c91d630cdece9b0f0bf9bb19c196420e1e9",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Constitutional.VillageElection.Procedure"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_02_033",
+      "edition": "2025-10-28",
+      "article": 17,
+      "suffix": 0,
+      "snapshotSha256": "0b239e7cc312e813535ea57741412c91d630cdece9b0f0bf9bb19c196420e1e9",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Constitutional.VillageElection.Procedure"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_02_033",
+      "edition": "2025-10-28",
+      "article": 18,
+      "suffix": 0,
+      "snapshotSha256": "0b239e7cc312e813535ea57741412c91d630cdece9b0f0bf9bb19c196420e1e9",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Constitutional.VillageElection.Procedure"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_02_033",
+      "edition": "2025-10-28",
+      "article": 19,
+      "suffix": 0,
+      "snapshotSha256": "0b239e7cc312e813535ea57741412c91d630cdece9b0f0bf9bb19c196420e1e9",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Constitutional.VillageElection.Procedure"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_02_033",
+      "edition": "2025-10-28",
+      "article": 20,
+      "suffix": 0,
+      "snapshotSha256": "0b239e7cc312e813535ea57741412c91d630cdece9b0f0bf9bb19c196420e1e9",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Constitutional.VillageElection.Procedure"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_02_033",
+      "edition": "2025-10-28",
+      "article": 22,
+      "suffix": 0,
+      "snapshotSha256": "0b239e7cc312e813535ea57741412c91d630cdece9b0f0bf9bb19c196420e1e9",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Constitutional.VillageElection.Procedure"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_02_033",
+      "edition": "2025-10-28",
+      "article": 23,
+      "suffix": 0,
+      "snapshotSha256": "0b239e7cc312e813535ea57741412c91d630cdece9b0f0bf9bb19c196420e1e9",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Constitutional.VillageElection.Procedure"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_02_033",
+      "edition": "2025-10-28",
+      "article": 25,
+      "suffix": 0,
+      "snapshotSha256": "0b239e7cc312e813535ea57741412c91d630cdece9b0f0bf9bb19c196420e1e9",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Constitutional.VillageElection.Procedure"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_02_033",
+      "edition": "2025-10-28",
+      "article": 26,
+      "suffix": 0,
+      "snapshotSha256": "0b239e7cc312e813535ea57741412c91d630cdece9b0f0bf9bb19c196420e1e9",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Constitutional.VillageElection.Procedure"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_02_033",
+      "edition": "2025-10-28",
       "article": 9,
       "suffix": 0,
       "snapshotSha256": "0b239e7cc312e813535ea57741412c91d630cdece9b0f0bf9bb19c196420e1e9",
@@ -2630,12 +2790,188 @@
     {
       "law": "cn_02_055",
       "edition": "2026-03-12",
+      "article": 31,
+      "suffix": 0,
+      "snapshotSha256": "74b54ce64f52e540a1d684998aaf25ceb81d5a2ea650d97faccd7b2fbc0a45fd",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Constitutional.EthnicUnity.LiabilityAndRemedies"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_02_055",
+      "edition": "2026-03-12",
+      "article": 54,
+      "suffix": 0,
+      "snapshotSha256": "74b54ce64f52e540a1d684998aaf25ceb81d5a2ea650d97faccd7b2fbc0a45fd",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Constitutional.EthnicUnity.LiabilityAndRemedies"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_02_055",
+      "edition": "2026-03-12",
+      "article": 57,
+      "suffix": 0,
+      "snapshotSha256": "74b54ce64f52e540a1d684998aaf25ceb81d5a2ea650d97faccd7b2fbc0a45fd",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Constitutional.EthnicUnity.LiabilityAndRemedies"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_02_055",
+      "edition": "2026-03-12",
+      "article": 58,
+      "suffix": 0,
+      "snapshotSha256": "74b54ce64f52e540a1d684998aaf25ceb81d5a2ea650d97faccd7b2fbc0a45fd",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Constitutional.EthnicUnity.LiabilityAndRemedies"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_02_055",
+      "edition": "2026-03-12",
+      "article": 59,
+      "suffix": 0,
+      "snapshotSha256": "74b54ce64f52e540a1d684998aaf25ceb81d5a2ea650d97faccd7b2fbc0a45fd",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Constitutional.EthnicUnity.LiabilityAndRemedies"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_02_055",
+      "edition": "2026-03-12",
+      "article": 60,
+      "suffix": 0,
+      "snapshotSha256": "74b54ce64f52e540a1d684998aaf25ceb81d5a2ea650d97faccd7b2fbc0a45fd",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Constitutional.EthnicUnity.LiabilityAndRemedies"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_02_055",
+      "edition": "2026-03-12",
+      "article": 61,
+      "suffix": 0,
+      "snapshotSha256": "74b54ce64f52e540a1d684998aaf25ceb81d5a2ea650d97faccd7b2fbc0a45fd",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Constitutional.EthnicUnity.LiabilityAndRemedies"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_02_055",
+      "edition": "2026-03-12",
+      "article": 62,
+      "suffix": 0,
+      "snapshotSha256": "74b54ce64f52e540a1d684998aaf25ceb81d5a2ea650d97faccd7b2fbc0a45fd",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Constitutional.EthnicUnity.LiabilityAndRemedies"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_02_055",
+      "edition": "2026-03-12",
+      "article": 63,
+      "suffix": 0,
+      "snapshotSha256": "74b54ce64f52e540a1d684998aaf25ceb81d5a2ea650d97faccd7b2fbc0a45fd",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Constitutional.EthnicUnity.LiabilityAndRemedies"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_02_055",
+      "edition": "2026-03-12",
+      "article": 64,
+      "suffix": 0,
+      "snapshotSha256": "74b54ce64f52e540a1d684998aaf25ceb81d5a2ea650d97faccd7b2fbc0a45fd",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Constitutional.EthnicUnity.LiabilityAndRemedies"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_02_055",
+      "edition": "2026-03-12",
       "article": 65,
       "suffix": 0,
       "snapshotSha256": "74b54ce64f52e540a1d684998aaf25ceb81d5a2ea650d97faccd7b2fbc0a45fd",
       "currentSnapshot": true,
       "owners": [
         "CnLaw.Semantics.Constitutional.EthnicUnity.Editions"
+      ],
+      "status": "sourceUnavailable",
+      "material": 0,
+      "mapped": 0,
+      "extracted": 0,
+      "readableRecords": true
+    },
+    {
+      "law": "cn_03_001",
+      "edition": "2020-05-28",
+      "article": 36,
+      "suffix": 0,
+      "snapshotSha256": "326230a203be22abd8c7f14235a117b80018bbdb9f97288c69f5c0345b9cdbe5",
+      "currentSnapshot": true,
+      "owners": [
+        "CnLaw.Semantics.Social.FamilyViolence.Protection"
       ],
       "status": "sourceUnavailable",
       "material": 0,
@@ -2791,6 +3127,6 @@
   "summary": {
     "covered": 82,
     "total": 23249,
-    "observedConclusions": 104
+    "observedConclusions": 125
   }
 }

@@ -24999,6 +24999,30 @@ Creation and current ownership are separate facts. Conflicting sale and gift cla
 
 ---
 
+## Emergency care, referrals, consent and provider requirements
+
+[Law of the People’s Republic of China on Basic Medical and Health Care and the Promotion of Health](https://www.samr.gov.cn/zw/zfxxgk/fdzdgknr/bgt/art/2023/art_284ca04787a946ecbb4161718dfd04f2.html) · cn_04_071 · Adopted 2019-12-28 · Effective 2020-06-01 · [NPC list of laws in force, p. 15](https://www.npc.gov.cn/c2/c30834/202603/P020260316580245162685.pdf#page=15)
+
+Module `CnLaw.Semantics.Administrative.BasicHealthcare.CareAccess` · Namespace `CnLaw.Semantics.BasicHealthcare.CareAccess`
+
+| Article | Conditions and limits | Theorems |
+| --- | --- | --- |
+| 27(3) | For a critically ill patient, either refusal or delay by an emergency centre or station on grounds of nonpayment triggers the prohibition. An unpaid bill alone does not establish the reason. | `emergency_iff`, `emergency_unresolved` |
+| 30(1) | The guidance to seek primary care first targets non-emergency patients receiving basic medical services. It gives no basis here for compulsory first visits or refusal of care. | `guidance_iff` |
+| 35(1) | Primary providers receive hospital referrals and refer patients beyond their capacity to hospitals. First-contact guidance and onward referral can both apply. Referral review is separate. | `guidance_and_referral`, `referral_scope` |
+| 32(2) | For surgery, special examination or special treatment, if no other law changes the procedure, health personnel turn to close relatives when disclosure to the patient is impossible or inappropriate. Both grounds must be ruled out to select the patient. | `kin_iff`, `patient_iff`, `defer_to_other_law` |
+| 32(2) | The patient route checks timeliness, risks, alternatives, other required content and patient consent. The substitute route checks disclosure to and consent from the same close relative. Compliance stays open if no route is selected or inability to inform the patient conflicts with recorded timely disclosure or disclosure of risks or alternatives. | `patient_requirements`, `kin_requirements`, `no_selected_route` |
+| 38(1) | Check name, organization and premises, resources and personnel, internal rules, independent civil liability and other statutory requirements. Even with all five met, filing alone fails where approval applies. The combined result for the five conditions remains available when the route is unresolved. | `opening_iff`, `procedure_pending` |
+| 41(3) | Compare a non-profit provider established by social forces with a government provider under applicable rules for tax, subsidies, land, water, electricity, gas and heating. One disparity suffices. If all seven match and another policy differs, unresolved coverage of that policy leaves the result open. | `disparity_iff`, `unlisted_pending` |
+
+Each assessment concerns one encounter or provider. Facts can be established, negated or unresolved. An unconfirmed or ineligible actor leaves the actor-specific assessment open. Where another law changes the consent procedure or its applicability remains uncertain, both routes stay open. Emergency status alone cannot resolve the separate inquiry under [Civil Code Article 1220](https://wjw.hubei.gov.cn/bmdt/ztzl/flzl/xfyf/twjd/202605/t20260522_5941865.shtml) into urgency, inability to obtain views and approval. The model does not decide whether immediate intervention is authorized.
+
+For Article 38(1), each item is assessed as a whole. The applicable procedure comes from national rules. Conflicting evidence on the route is unresolved. No practice licence follows from the result. Item 4 ends with a full-width semicolon `；` in the official text and an ASCII `;` in the repository mirror. The quotation follows the official text.
+
+Article 41 concerns policy treatment, not payment amounts. Existing work covers department leasing and contracting and non-profit distributions under Article 39, government provider cooperation under Article 40, and Articles 99 and 100. None is registered again.
+
+---
+
 ## Basic Healthcare and Health Promotion Law · Institutional prohibitions and fines
 
 [Official Chinese text](https://www.samr.gov.cn/zw/zfxxgk/fdzdgknr/bgt/art/2023/art_284ca04787a946ecbb4161718dfd04f2.html) (adopted 2019-12-28, effective 2020-06-01). The SAMR text matches the wording and punctuation of `lexifina/china-law@8cfb75cf` for Arts. 39(4), 40(3), 99(2) and 100. Module `CnLaw.Semantics.Administrative.BasicHealthcare.InstitutionFines`, theorem prefix `CnLaw.Semantics.BasicHealthcare`.
@@ -30916,6 +30940,31 @@ Each test concerns one case and the actors specified above. Conflicting evidence
 Check the same student, stage and admission matter. Article 21 assumes current education and identifies support routes without deciding boarding or amounts. Article 25(2)’s last clause is read as covering both groups of schools. Eligibility to request intervention does not establish an actual request. Refusal despite a duty can be checked without proving a disability motive. Article 63 separately requires unlawful refusal. A failed application alone does not suffice. An extra condition without restriction or refusal meets neither branch.
 
 Also checked [Regulations on Education for Persons with Disabilities](https://www.moe.gov.cn/jyb_sjzl/sjzl_zcfg/zcfg_jyxzfg/202109/t20210922_565679.html) (effective 2017-05-01), Arts. 17 and 21. Establish capacity, adaptation, special support and placement separately. A single refusal cannot establish incapacity. County education authority handling, assessment and decisions on admission or transfer disputes are outside scope. Examples are synthetic. No independent Norm comparison was performed.
+
+---
+
+## Employment and public participation for persons with disabilities
+
+[Law of the People’s Republic of China on the Protection of Persons with Disabilities](https://www.samr.gov.cn/zw/zfxxgk/fdzdgknr/bgt/art/2023/art_e9c44b3164b84489b5c315e27753dc24.html) · cn_06_004 · 2018 amendment effective 2018-10-26 · checked 2026-12-17
+
+The [NPC list of laws in force](https://www.npc.gov.cn/c2/c30834/202603/P020260316580245162685.pdf#page=23) identifies the 2018 amendment. The [amending decision](https://swj.beijing.gov.cn/swdt/tzgg/201912/t20191218_1276859.html) took effect on publication. Article 68 retains the 2008-07-01 date of the earlier revision. The official excerpts match the pinned mirror.
+
+Module and namespace `CnLaw.Semantics.Social.DisabilitySafeguards.Participation`
+
+| Provision | Test and limits | Theorems |
+| --- | --- | --- |
+| 2.1–2 | Partial loss alone meets the capacity limb. Conflicting findings of total and partial-only loss for the same activity leave it unresolved. Each category, including multiple and other disabilities, requires evidence after the definition is met. Visual disability alone does not establish blindness. | `category_evidence`, `partial_loss`, `capacity_alternatives` |
+| 32 | Check sponsorship, type of welfare unit and actual placement separately. A massage institution for blind persons is listed. Its status alone cannot establish placement. | `massage_not_automatic`, `unknown_unit` |
+| 33.2 | For listed entities, a shortfall triggers the national alternative obligations and an excess attracts encouragement. Equality triggers neither. Missing classification or rates and a zero target leave both unresolved. | `quota_comparison`, `quota_edges`, `quota_unknown` |
+| 36.1 | For confirmed employers, equality qualifies. Centralized placement independently satisfies the tax beneficiary test even below the target or with missing rates. An institution’s name does not establish placement. | `tax_boundary`, `concentration_independent` |
+| 38.2 | All eight listed matters, including recruitment, confirmation and promotion, require evidence of discrimination. Without a confirmed match, assess scope separately. The open wording alone cannot establish coverage. | `listed_equal`, `unlisted_scope` |
+| 64 | A breach of Article 38(2) triggers correction by the competent authority. Standing under this provision depends separately on status as a worker with a disability. Unresolved applicant status leaves the correction duty intact. | `remedies_split`, `applicant_uncertain`, `uncertain_matter` |
+| 54.4 | For state-run admission, vocational qualification or appointment exams with a blind participant, failure requires absence of all three options, a Braille paper, electronic paper and assistance by designated staff. Both outputs remain unresolved unless state sponsorship is established. | `exam_missing_iff`, `exam_organizer`, `exam_unknown` |
+| 56 | For a participant with a disability, the organizing department owes general facilitation. The Braille ballot duty additionally requires blindness and feasible provision. Both outputs remain unresolved without a confirmed organizing department. | `ballot_conditions`, `ballot_limits` |
+
+Article 2(3) leaves disability standards to the State Council. The model does not certify disability. Article 33(3) delegates employment measures to the State Council. [Article 8 of the employment regulations](https://rst.hunan.gov.cn/rst/xxgk/zcfg/xzfg/202211/t20221110_29122037.html) sets the floor and assigns the specific rate to provincial-level governments. Supply validated rates as exact numerators over the same positive denominator. A step of 1 is one numerator unit. Use missing input for invalid or conflicting evidence. The model does not assess job suitability, calculate levies or tax relief, or cover self-employment.
+
+The correction order is not an input to the litigation test. Admissibility remains outside scope. For elections, Article 56 lists no large-print substitute. [Article 30 of the accessibility regulations](https://xzfg.moj.gov.cn/front/law/detail?LawID=1859) addresses voters with visual disabilities without repeating the feasibility condition. [Article 48 of the accessibility law](https://hljca.miit.gov.cn/zwgk/zcwj/flfg/art/2023/art_08620fa0fb4d49db976e2de574f50130.html) also requires facilitation and necessary assistance. A negative result for Article 56 alone cannot establish an exemption under other rules. No legislative defect is claimed. Independent comparison with extracted rules and legal review remain pending.
 
 ---
 

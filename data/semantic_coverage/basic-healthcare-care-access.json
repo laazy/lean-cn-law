@@ -1,0 +1,92 @@
+[
+  {
+    "law_id": "cn_04_071",
+    "article": "27",
+    "module": "CnLaw.Semantics.Administrative.BasicHealthcare.CareAccess",
+    "theorem": "CnLaw.Semantics.BasicHealthcare.CareAccess.emergency_iff"
+  },
+  {
+    "law_id": "cn_04_071",
+    "article": "27",
+    "module": "CnLaw.Semantics.Administrative.BasicHealthcare.CareAccess",
+    "theorem": "CnLaw.Semantics.BasicHealthcare.CareAccess.emergency_unresolved"
+  },
+  {
+    "law_id": "cn_04_071",
+    "article": "30",
+    "module": "CnLaw.Semantics.Administrative.BasicHealthcare.CareAccess",
+    "theorem": "CnLaw.Semantics.BasicHealthcare.CareAccess.guidance_iff"
+  },
+  {
+    "law_id": "cn_04_071",
+    "article": "35",
+    "module": "CnLaw.Semantics.Administrative.BasicHealthcare.CareAccess",
+    "theorem": "CnLaw.Semantics.BasicHealthcare.CareAccess.guidance_and_referral"
+  },
+  {
+    "law_id": "cn_04_071",
+    "article": "35",
+    "module": "CnLaw.Semantics.Administrative.BasicHealthcare.CareAccess",
+    "theorem": "CnLaw.Semantics.BasicHealthcare.CareAccess.referral_scope"
+  },
+  {
+    "law_id": "cn_04_071",
+    "article": "32",
+    "module": "CnLaw.Semantics.Administrative.BasicHealthcare.CareAccess",
+    "theorem": "CnLaw.Semantics.BasicHealthcare.CareAccess.kin_iff"
+  },
+  {
+    "law_id": "cn_04_071",
+    "article": "32",
+    "module": "CnLaw.Semantics.Administrative.BasicHealthcare.CareAccess",
+    "theorem": "CnLaw.Semantics.BasicHealthcare.CareAccess.patient_iff"
+  },
+  {
+    "law_id": "cn_04_071",
+    "article": "32",
+    "module": "CnLaw.Semantics.Administrative.BasicHealthcare.CareAccess",
+    "theorem": "CnLaw.Semantics.BasicHealthcare.CareAccess.defer_to_other_law"
+  },
+  {
+    "law_id": "cn_04_071",
+    "article": "32",
+    "module": "CnLaw.Semantics.Administrative.BasicHealthcare.CareAccess",
+    "theorem": "CnLaw.Semantics.BasicHealthcare.CareAccess.patient_requirements"
+  },
+  {
+    "law_id": "cn_04_071",
+    "article": "32",
+    "module": "CnLaw.Semantics.Administrative.BasicHealthcare.CareAccess",
+    "theorem": "CnLaw.Semantics.BasicHealthcare.CareAccess.kin_requirements"
+  },
+  {
+    "law_id": "cn_04_071",
+    "article": "32",
+    "module": "CnLaw.Semantics.Administrative.BasicHealthcare.CareAccess",
+    "theorem": "CnLaw.Semantics.BasicHealthcare.CareAccess.no_selected_route"
+  },
+  {
+    "law_id": "cn_04_071",
+    "article": "38",
+    "module": "CnLaw.Semantics.Administrative.BasicHealthcare.CareAccess",
+    "theorem": "CnLaw.Semantics.BasicHealthcare.CareAccess.opening_iff"
+  },
+  {
+    "law_id": "cn_04_071",
+    "article": "38",
+    "module": "CnLaw.Semantics.Administrative.BasicHealthcare.CareAccess",
+    "theorem": "CnLaw.Semantics.BasicHealthcare.CareAccess.procedure_pending"
+  },
+  {
+    "law_id": "cn_04_071",
+    "article": "41",
+    "module": "CnLaw.Semantics.Administrative.BasicHealthcare.CareAccess",
+    "theorem": "CnLaw.Semantics.BasicHealthcare.CareAccess.disparity_iff"
+  },
+  {
+    "law_id": "cn_04_071",
+    "article": "41",
+    "module": "CnLaw.Semantics.Administrative.BasicHealthcare.CareAccess",
+    "theorem": "CnLaw.Semantics.BasicHealthcare.CareAccess.unlisted_pending"
+  }
+]

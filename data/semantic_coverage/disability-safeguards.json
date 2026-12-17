@@ -1,0 +1,122 @@
+[
+  {
+    "law_id": "cn_06_004",
+    "article": "2",
+    "module": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation",
+    "theorem": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation.category_evidence"
+  },
+  {
+    "law_id": "cn_06_004",
+    "article": "2",
+    "module": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation",
+    "theorem": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation.partial_loss"
+  },
+  {
+    "law_id": "cn_06_004",
+    "article": "2",
+    "module": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation",
+    "theorem": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation.capacity_alternatives"
+  },
+  {
+    "law_id": "cn_06_004",
+    "article": "32",
+    "module": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation",
+    "theorem": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation.massage_not_automatic"
+  },
+  {
+    "law_id": "cn_06_004",
+    "article": "32",
+    "module": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation",
+    "theorem": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation.unknown_unit"
+  },
+  {
+    "law_id": "cn_06_004",
+    "article": "33",
+    "module": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation",
+    "theorem": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation.quota_comparison"
+  },
+  {
+    "law_id": "cn_06_004",
+    "article": "33",
+    "module": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation",
+    "theorem": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation.quota_edges"
+  },
+  {
+    "law_id": "cn_06_004",
+    "article": "33",
+    "module": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation",
+    "theorem": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation.quota_unknown"
+  },
+  {
+    "law_id": "cn_06_004",
+    "article": "36",
+    "module": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation",
+    "theorem": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation.tax_boundary"
+  },
+  {
+    "law_id": "cn_06_004",
+    "article": "36",
+    "module": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation",
+    "theorem": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation.concentration_independent"
+  },
+  {
+    "law_id": "cn_06_004",
+    "article": "38",
+    "module": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation",
+    "theorem": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation.listed_equal"
+  },
+  {
+    "law_id": "cn_06_004",
+    "article": "38",
+    "module": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation",
+    "theorem": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation.unlisted_scope"
+  },
+  {
+    "law_id": "cn_06_004",
+    "article": "64",
+    "module": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation",
+    "theorem": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation.remedies_split"
+  },
+  {
+    "law_id": "cn_06_004",
+    "article": "64",
+    "module": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation",
+    "theorem": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation.applicant_uncertain"
+  },
+  {
+    "law_id": "cn_06_004",
+    "article": "64",
+    "module": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation",
+    "theorem": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation.uncertain_matter"
+  },
+  {
+    "law_id": "cn_06_004",
+    "article": "54",
+    "module": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation",
+    "theorem": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation.exam_missing_iff"
+  },
+  {
+    "law_id": "cn_06_004",
+    "article": "54",
+    "module": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation",
+    "theorem": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation.exam_organizer"
+  },
+  {
+    "law_id": "cn_06_004",
+    "article": "54",
+    "module": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation",
+    "theorem": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation.exam_unknown"
+  },
+  {
+    "law_id": "cn_06_004",
+    "article": "56",
+    "module": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation",
+    "theorem": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation.ballot_conditions"
+  },
+  {
+    "law_id": "cn_06_004",
+    "article": "56",
+    "module": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation",
+    "theorem": "CnLaw.Semantics.Social.DisabilitySafeguards.Participation.ballot_limits"
+  }
+]

@@ -117,6 +117,20 @@ class CodeownersPolicyTests(unittest.TestCase):
         )
         self.assertNotIn("@alexfanzong", rule_map["/CnLaw/Semantics/Economic/Taxation/"])
 
+    def test_only_mapping_subtrees_clear_documentation_owners(self) -> None:
+        docs = [(p, owners) for p, owners in self.rules if p.startswith("/docs/")]
+        general = dict(docs)["/docs/"]
+        self.assertTrue(general)
+        self.assertEqual(
+            [p for p, owners in docs if not owners],
+            ["/docs/mapping/", "/docs/en/mapping/"],
+        )
+        for folder in ("mapping", "en/mapping", "review", "research", "topics", "en/topics"):
+            path = f"/docs/{folder}/example/page.md"
+            with self.subTest(path=path):
+                owners = next(o for p, o in reversed(docs) if p.endswith("/") and path.startswith(p))
+                self.assertEqual(owners, [] if folder.endswith("mapping") else general)
+
     def test_constitutional_docs_override_general_docs_rule(self) -> None:
         patterns = [pattern for pattern, _ in self.rules]
         docs_idx = patterns.index("/docs/")

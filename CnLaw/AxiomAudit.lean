@@ -961,6 +961,22 @@ DO NOT hand-edit; regenerate with:
 #print axioms CnLaw.Semantics.Archives.UseAndPublication.supplementary_cannot_replace
 #print axioms CnLaw.Semantics.Archives.UseAndPublication.use_iff
 #print axioms CnLaw.Semantics.Archives.UseAndPublication.use_without_publication
+-- CnLaw.Semantics.Administrative.BasicHealthcare.CareAccess
+#print axioms CnLaw.Semantics.BasicHealthcare.CareAccess.defer_to_other_law
+#print axioms CnLaw.Semantics.BasicHealthcare.CareAccess.disparity_iff
+#print axioms CnLaw.Semantics.BasicHealthcare.CareAccess.emergency_iff
+#print axioms CnLaw.Semantics.BasicHealthcare.CareAccess.emergency_unresolved
+#print axioms CnLaw.Semantics.BasicHealthcare.CareAccess.guidance_and_referral
+#print axioms CnLaw.Semantics.BasicHealthcare.CareAccess.guidance_iff
+#print axioms CnLaw.Semantics.BasicHealthcare.CareAccess.kin_iff
+#print axioms CnLaw.Semantics.BasicHealthcare.CareAccess.kin_requirements
+#print axioms CnLaw.Semantics.BasicHealthcare.CareAccess.no_selected_route
+#print axioms CnLaw.Semantics.BasicHealthcare.CareAccess.opening_iff
+#print axioms CnLaw.Semantics.BasicHealthcare.CareAccess.patient_iff
+#print axioms CnLaw.Semantics.BasicHealthcare.CareAccess.patient_requirements
+#print axioms CnLaw.Semantics.BasicHealthcare.CareAccess.procedure_pending
+#print axioms CnLaw.Semantics.BasicHealthcare.CareAccess.referral_scope
+#print axioms CnLaw.Semantics.BasicHealthcare.CareAccess.unlisted_pending
 -- CnLaw.Semantics.Administrative.BasicHealthcare.InstitutionFines
 #print axioms CnLaw.Semantics.BasicHealthcare.cooperation_iff
 #print axioms CnLaw.Semantics.BasicHealthcare.cooperation_invariant
@@ -20359,6 +20375,27 @@ DO NOT hand-edit; regenerate with:
 #print axioms CnLaw.Semantics.Social.DisabilityEducation.AdmissionAndRelief.special_iff
 #print axioms CnLaw.Semantics.Social.DisabilityEducation.AdmissionAndRelief.stage_difference
 #print axioms CnLaw.Semantics.Social.DisabilityEducation.AdmissionAndRelief.textbook_iff
+-- CnLaw.Semantics.Social.DisabilitySafeguards.Participation
+#print axioms CnLaw.Semantics.Social.DisabilitySafeguards.Participation.applicant_uncertain
+#print axioms CnLaw.Semantics.Social.DisabilitySafeguards.Participation.ballot_conditions
+#print axioms CnLaw.Semantics.Social.DisabilitySafeguards.Participation.ballot_limits
+#print axioms CnLaw.Semantics.Social.DisabilitySafeguards.Participation.capacity_alternatives
+#print axioms CnLaw.Semantics.Social.DisabilitySafeguards.Participation.category_evidence
+#print axioms CnLaw.Semantics.Social.DisabilitySafeguards.Participation.concentration_independent
+#print axioms CnLaw.Semantics.Social.DisabilitySafeguards.Participation.exam_missing_iff
+#print axioms CnLaw.Semantics.Social.DisabilitySafeguards.Participation.exam_organizer
+#print axioms CnLaw.Semantics.Social.DisabilitySafeguards.Participation.exam_unknown
+#print axioms CnLaw.Semantics.Social.DisabilitySafeguards.Participation.listed_equal
+#print axioms CnLaw.Semantics.Social.DisabilitySafeguards.Participation.massage_not_automatic
+#print axioms CnLaw.Semantics.Social.DisabilitySafeguards.Participation.partial_loss
+#print axioms CnLaw.Semantics.Social.DisabilitySafeguards.Participation.quota_comparison
+#print axioms CnLaw.Semantics.Social.DisabilitySafeguards.Participation.quota_edges
+#print axioms CnLaw.Semantics.Social.DisabilitySafeguards.Participation.quota_unknown
+#print axioms CnLaw.Semantics.Social.DisabilitySafeguards.Participation.remedies_split
+#print axioms CnLaw.Semantics.Social.DisabilitySafeguards.Participation.tax_boundary
+#print axioms CnLaw.Semantics.Social.DisabilitySafeguards.Participation.uncertain_matter
+#print axioms CnLaw.Semantics.Social.DisabilitySafeguards.Participation.unknown_unit
+#print axioms CnLaw.Semantics.Social.DisabilitySafeguards.Participation.unlisted_scope
 -- CnLaw.Semantics.Social.ElderCare.GuardianshipAndServices
 #print axioms CnLaw.Semantics.Social.ElderCare.GuardianshipAndServices.age_edges
 #print axioms CnLaw.Semantics.Social.ElderCare.GuardianshipAndServices.age_unknown

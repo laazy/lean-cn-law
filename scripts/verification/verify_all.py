@@ -29,9 +29,10 @@ STAGES = {
     "core": (("verify.py",),),
     "core-proofs": (("verify.py", "--external-regressions"),),
     "national": (("verify_national.py",),),
+    "norm-verify": (("verify_norm_verify_audit.py",),),
 }
 # Locally, the topic site check and verify.py check generated files on disk.
-LOCAL_STAGES = ("topic", "checks", "departments", "core", "national")
+LOCAL_STAGES = ("topic", "checks", "departments", "core", "national", "norm-verify")
 
 
 def resolve_commit(ref: str) -> str:

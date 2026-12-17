@@ -187,6 +187,7 @@ import CnLaw.Semantics.Administrative.AdministrativePenalty.Limitation
 import CnLaw.Semantics.Administrative.AdministrativePenalty.OnSiteFine
 import CnLaw.Semantics.Administrative.Archives.Administration
 import CnLaw.Semantics.Administrative.Archives.UseAndPublication
+import CnLaw.Semantics.Administrative.BasicHealthcare.CareAccess
 import CnLaw.Semantics.Administrative.BasicHealthcare.InstitutionFines
 import CnLaw.Semantics.Administrative.BloodDonation.ClinicalSafety
 import CnLaw.Semantics.Administrative.BloodDonation.Trading
@@ -1372,6 +1373,7 @@ import CnLaw.Semantics.Social.Charity.FoundationSpending
 import CnLaw.Semantics.Social.Charity.Fundraising
 import CnLaw.Semantics.Social.Charity.Governance
 import CnLaw.Semantics.Social.DisabilityEducation.AdmissionAndRelief
+import CnLaw.Semantics.Social.DisabilitySafeguards.Participation
 import CnLaw.Semantics.Social.ElderCare.GuardianshipAndServices
 import CnLaw.Semantics.Social.ElderSupport.HousingAndPerformance
 import CnLaw.Semantics.Social.Employment.DisabilityEmployment

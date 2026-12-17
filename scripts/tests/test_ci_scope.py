@@ -324,6 +324,13 @@ class WorkflowTests(unittest.TestCase):
             self.assertLess(job.index('python3 -I "$RUNNER_TEMP/ci_scope.py"'),
                             job.index("python3 scripts/"))
             self.assertIn(f"run_ci_workers.py {lane} ", job)
+
+        audit_steps = [
+            step for step in national.split("      - name:")
+            if re.search(r"(?m)^        run: python3 scripts/verify_all\.py --stage norm-verify\s*$", step)
+        ]
+        self.assertEqual(len(audit_steps), 1)
+        self.assertRegex(audit_steps[0], r"(?m)^        if: steps\.changes\.outputs\.docs_only != 'true'\s*$")
         for step in (core + national).split("      - name:"):
             if any(key in step for key in ("elan", "actions/cache", "lake_cache_key", "--stage core-proofs",
                                            "--stage departments", "--stage national", "check_semantics_conformance")):

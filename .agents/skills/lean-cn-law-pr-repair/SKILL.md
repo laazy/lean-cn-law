@@ -55,6 +55,6 @@ python3 scripts/norm_verify_advisory.py
 
 确认有推送授权、核验通过、原 PR 仍开放且远端分支未变化。将 `remote` 和 `branch` 设为核实过的来源仓库远端名和分支名，执行 `git push "$remote" "HEAD:refs/heads/$branch"` 快进推送。远端有更新时先审阅新增差异并重新核验，避免覆盖他人提交。若有后续 PR 以本分支为基线，保留分支直到依赖迁移。
 
-核对远端完整 SHA 和新一轮 CI。按[维护者手册](../../../docs/maintainer-playbook.md)逐条回复原意见，写清复现结果、修改位置、验证命令和结果。未采纳项说明理由，未完成或失败的检查如实标注。请求未参与编写的审查者复核最新提交，保留「已修复、待复核」状态。
+核对远端完整 40 位 SHA 和新一轮 CI。按[维护者手册](../../../docs/maintainer-playbook.md)逐条回复原意见，写清最新 40 位提交哈希、复现结果、修改位置、验证命令和结果。未采纳项说明理由，未完成或失败的检查如实标注。若存在旧提交遗留的 `CHANGES_REQUESTED`，在回复中逐项对照说明阻塞项已在新提交中解决，请求未参与编写的独立审查者复核最新提交，并提醒具备合并权限的维护者核实收敛后可按[独立审查第 6 步](../lean-cn-law-pr-review/SKILL.md)解除已解决的旧阻塞并直接执行审合一体 Squash Merge；作者侧始终保留「已修复、待复核」状态。若当前修复的作者本人 PR 仍处于 Draft 且本地核验与 CI 均已通过，提醒作者或在授权范围内直接执行 `gh pr ready <PR>` 转为 `Ready for review` 以进入独立审查（仅限作者本人 PR，绝不代他人切换草稿状态）。
 
 [个人贡献回执](../lean-cn-law-start/contributor-feedback-loop.md)只发给对话中的贡献者。

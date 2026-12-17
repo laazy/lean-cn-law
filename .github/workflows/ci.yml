@@ -374,6 +374,10 @@ jobs:
           path: .lake/build
           key: ${{ steps.national-cache.outputs.cache-primary-key }}
 
+      - name: Verify Lean object inventory & CnLawNormVerify axiom audit
+        if: steps.changes.outputs.docs_only != 'true'
+        run: python3 scripts/verify_all.py --stage norm-verify
+
   report-sync-results:
     # Rulesets ignore workflow_dispatch job checks. Report their actual results
     # as commit statuses on the tested SHA, never the moving tip of a branch.
