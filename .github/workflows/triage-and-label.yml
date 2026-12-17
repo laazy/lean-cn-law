@@ -56,7 +56,10 @@ concurrency:
 
 jobs:
   triage:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request'
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'pull_request' &&
+       !startsWith(github.event.workflow_run.display_title, 'Inactive PR #'))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout trusted main (never fork PR code)

@@ -1,10 +1,18 @@
 name: Verify Lean 4 Formalization & Corpus Sync
+# The title lets the trusted triage workflow ignore inactive events even
+# when GitHub omits fork PR metadata from its workflow_run payload.
+run-name: >-
+  ${{ github.event_name == 'pull_request' && (github.event.pull_request.draft == true || github.event.action == 'closed')
+      && format('Inactive PR #{0}', github.event.number)
+      || github.event_name == 'pull_request' && format('PR #{0} · {1}', github.event.number, github.event.pull_request.title)
+      || format('Verify {0} · {1}', github.ref_name, github.event_name) }}
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, closed]
   workflow_dispatch:
 
 permissions:
@@ -15,9 +23,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Both required checks start immediately. Each classifies the same merge
+  # Inactive events enter the same cancellation group without allocating
+  # runners. Use distinct job names because GitHub treats skipped checks
+  # as successful for branch protection.
+  # Both required checks start immediately for active PRs. Each classifies the same merge
   # using its first parent's policy before executing any checked-out scripts.
   verify:
+    name: ${{ github.event_name == 'pull_request' && (github.event.pull_request.draft == true || github.event.action == 'closed') && 'inactive-verify' || 'verify' }}
+    if: ${{ !(github.event_name == 'pull_request' && (github.event.pull_request.draft == true || github.event.action == 'closed')) }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -209,6 +222,8 @@ jobs:
           key: ${{ steps.core-cache.outputs.cache-primary-key }}
 
   verify-national:
+    name: ${{ github.event_name == 'pull_request' && (github.event.pull_request.draft == true || github.event.action == 'closed') && 'inactive-verify-national' || 'verify-national' }}
+    if: ${{ !(github.event_name == 'pull_request' && (github.event.pull_request.draft == true || github.event.action == 'closed')) }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

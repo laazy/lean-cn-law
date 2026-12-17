@@ -230,11 +230,22 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("group: review-followup-main", followup)
         self.assertIn("queue: max", followup)
         self.assertNotIn("cancel-in-progress: true", followup)
-        close = (workflows / "stop-closed-pr.yml").read_text()
-        self.assertIn("types: [closed]", close)
-        self.assertIn("group: ci-pr-${{ github.event.pull_request.number }}", close)
-        self.assertNotIn("checkout@", close)
-        self.assertIn("permissions: {}", close)
+        self.assertFalse((workflows / "stop-closed-pr.yml").exists())
+
+    def test_inactive_prs_do_not_claim_required_check_names_or_start_label_workers(self):
+        workflows = ROOT / ".github/workflows"
+        ci = (workflows / "ci.yml").read_text()
+        self.assertIn("types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, closed]", ci)
+        guard = ("github.event_name == 'pull_request' && "
+                 "(github.event.pull_request.draft == true || github.event.action == 'closed')")
+        self.assertIn("${{ " + guard + "\n      && format('Inactive PR #{0}', github.event.number)", ci)
+        for name in ("verify", "verify-national"):
+            header = ci.split("\n  " + name + ":\n")[1].split("    runs-on:")[0]
+            self.assertIn("if: ${{ !(" + guard + ") }}", header)
+            self.assertIn("name: ${{ " + guard + " && 'inactive-" + name + "' || '" + name + "' }}", header)
+        labels = (workflows / "triage-and-label.yml").read_text()
+        self.assertIn("!startsWith(github.event.workflow_run.display_title, 'Inactive PR #')", labels)
+        self.assertIn("github.event_name != 'workflow_run' ||", labels)
 
     def test_lake_cache_writes_only_on_main_after_verification(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
