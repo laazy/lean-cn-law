@@ -46,11 +46,6 @@ class VerifyAllTests(unittest.TestCase):
         ])
         self.run.reset_mock()
         workflow = (verify_all.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        from verification import run_ci_workers
-        # Record the actual commands delegated to the core worker. They
-        # must expand to the same checks as their local counterparts.
-        run_ci_workers.check_repository()
-        delegated = self.commands()
         for light in (True, False):
             self.run.reset_mock()
             with patch.dict(os.environ, GITHUB_EVENT_NAME="push"):
@@ -59,10 +54,6 @@ class VerifyAllTests(unittest.TestCase):
                         continue
                     if "steps.changes.outputs.docs_only != 'true'" in step and light:
                         continue
-                    if "run_ci_workers.py core " in step:
-                        for script, *args in delegated:
-                            self.assertEqual(script, "scripts/verify_all.py")
-                            self.assertEqual(verify_all.main(args), 0)
                     for line in step.splitlines():
                         _, found, args = line.partition("python3 scripts/verify_all.py ")
                         if found:

@@ -88,7 +88,7 @@ jobs:
         env:
           PATCH_URL: ${{ steps.upload-generated-patch.outputs.artifact-url }}
         run: |
-          printf 'Download [generated-files-patch](%s), extract it, and apply `generated-files.patch` with `git apply`.\n' \
+          printf "Download [generated-files-patch](%s), extract it, and apply \`generated-files.patch\` with \`git apply\`.\n" \
             "$PATCH_URL" >> "$GITHUB_STEP_SUMMARY"
           echo '::error::Generated files are out of date. Apply the patch linked in the run summary and commit the generated changes.'
           exit 1
@@ -101,15 +101,7 @@ jobs:
         env:
           NEEDS_BROWSER_TESTS: ${{ steps.changes.outputs.needs_browser_tests }}
         run: |
-          # Check archives, links, review bundles, Z3 witnesses and contributors in parallel.
-          {
-            python3 scripts/verify_all.py --stage checks --ci
-          } &
-          checks_pid=$!
-          status=0
-          # Start the two browser suites first. Any failing file makes xargs fail.
           printf '%s\0' \
-            scripts/tests/test_reader_navigation.py scripts/tests/test_review_pages.py \
             scripts/tests/test_site_build.py scripts/tests/test_repo_infra.py \
             scripts/tests/test_human_readability.py scripts/tests/test_edition_links.py \
             scripts/tests/test_review_ledger.py scripts/tests/test_judicial_links.py \
@@ -117,9 +109,27 @@ jobs:
             scripts/tests/test_rsi_review_evidence.py scripts/tests/test_sync_contributors.py \
             scripts/tests/test_triage_and_rsi.py scripts/tests/test_contribution_brief.py \
             scripts/tests/test_triage_coalescing.py scripts/tests/test_publish_community_workflow.py \
-            | xargs -0 -n1 -P4 python3 -m unittest || status=1
-          wait "$checks_pid" || status=1
-          exit "$status"
+            | xargs -0 -n1 -P4 python3 -m unittest
+
+      - name: Start corpus and offline Git regressions for core
+        id: offline
+        if: steps.changes.outputs.docs_only != 'true'
+        env:
+          NEEDS_BROWSER_TESTS: ${{ steps.changes.outputs.needs_browser_tests }}
+        run: |
+          bash scripts/verification/ci_checks.sh start core <<'CHECKS'
+          python3 scripts/verification/run_ci_workers.py --offline core
+          CHECKS
+
+      # The read-only checks need Z3 and the regenerated tree, not Lean.
+      - name: Start topic and site checks while restoring Lean
+        if: steps.changes.outputs.docs_only != 'true'
+        id: site-checks
+        run: |
+          bash scripts/verification/ci_checks.sh start site <<'CHECKS'
+          python3 scripts/verify_all.py --stage topic --ci
+          python3 scripts/verify_all.py --stage checks --ci
+          CHECKS
 
       - name: Prepare the cache extraction path
         if: steps.changes.outputs.docs_only != 'true'
@@ -151,7 +161,17 @@ jobs:
             curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           fi
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain | tr -d '\r\n')"
+          "$HOME/.elan/bin/elan" toolchain install "$(tr -d '\r\n' < lean-toolchain)"
+
+      # Department builds use the pinned toolchain and private scratch
+      # directories. They never read or write the Lake cache being restored.
+      - name: Start isolated department builds while restoring Lake
+        if: steps.changes.outputs.docs_only != 'true'
+        id: department-checks
+        run: |
+          bash scripts/verification/ci_checks.sh start departments <<'CHECKS'
+          python3 scripts/verify_all.py --stage departments
+          CHECKS
 
       - name: Compute stable Lake cache input key
         if: steps.changes.outputs.docs_only != 'true'
@@ -193,14 +213,16 @@ jobs:
 
       # Full verification runs the topic and site checks against the
       # committed tree, after regeneration has proved it is in sync.
-      - name: Topic, site, departments, core proofs, PR gates and regression shards 0 and 2
+      - name: Core proofs, PR gates and regression shards 0 and 2
         if: steps.changes.outputs.docs_only != 'true'
         env:
           TRANSITION: ${{ steps.normverify-transition.outputs.advisory }}
           NEEDS_BROWSER_TESTS: ${{ steps.changes.outputs.needs_browser_tests }}
         run: |
           python3 scripts/verification/run_ci_workers.py core <<'CHECKS'
-          report_bindings() {
+          proofs_dir=$PWD
+          finish_pr() {
+            local status=$?
             # Only this informational report can fail without blocking a merge.
             set +e
             report="$RUNNER_TEMP/law-binding-report.txt"
@@ -208,7 +230,13 @@ jobs:
             report_status=$?
             python3 scripts/build_norm_verify.py --check
             generation_status=$?
-            lake build CnLaw.Generated.NormVerify CnLawNormVerify
+            # Discovery can run beside the proofs. The final Lake command
+            # requests two targets that the core axiom audit also builds.
+            # Wait for its writer before reusing that checkout at the same SHA.
+            if [[ -n "$proofs_pid" ]]; then
+              wait "$proofs_pid" || status=$?
+            fi
+            (cd "$proofs_dir" && lake build CnLaw.Generated.NormVerify CnLawNormVerify)
             build_status=$?
             {
               echo '### 法源绑定及 Norm–Semantics 核验（非合并门禁）'
@@ -241,19 +269,12 @@ jobs:
             if (( report_status || generation_status || build_status )); then
               echo "::warning::Norm–Semantics verification failed; independent review required."
             fi
+            exit "$status"
           }
           if [[ "$GITHUB_EVENT_NAME" != push ]]; then
             base=$(git rev-parse HEAD^1)
           fi
           proofs_pid=""
-          finish_pr() {
-            local status=$?
-            report_bindings
-            if [[ -n "$proofs_pid" ]]; then
-              wait "$proofs_pid" || status=$?
-            fi
-            exit "$status"
-          }
           run_proofs() {
             python3 scripts/verify_all.py --stage core-proofs
           }
@@ -281,6 +302,19 @@ jobs:
             esac
           fi
           CHECKS
+
+      - name: Require all early checks before saving or passing
+        if: steps.changes.outputs.docs_only != 'true' && !cancelled()
+        env:
+          OFFLINE: ${{ steps.offline.outputs.dir }}
+          SITE: ${{ steps.site-checks.outputs.dir }}
+          DEPARTMENTS: ${{ steps.department-checks.outputs.dir }}
+        run: |
+          result=0
+          bash scripts/verification/ci_checks.sh wait core "$OFFLINE" || result=1
+          bash scripts/verification/ci_checks.sh wait site "$SITE" || result=1
+          bash scripts/verification/ci_checks.sh wait departments "$DEPARTMENTS" || result=1
+          exit "$result"
 
       - name: Warm Lake dependencies for isolated PR workers
         if: steps.changes.outputs.docs_only != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.core-cache.outputs.cache-hit != 'true'
@@ -319,19 +353,47 @@ jobs:
             echo "needs_browser_tests=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Record the lightweight PR exemption for this required check
+      - name: Record the national Lean exemption on a lightweight PR
         if: steps.changes.outputs.docs_only == 'true'
-        run: echo "Presentation or governance checks. No national Lean inputs changed." >> "$GITHUB_STEP_SUMMARY"
+        run: echo "No national Lean inputs changed. Running the site checks and browser tests on this runner." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up Python
-        if: steps.changes.outputs.docs_only != 'true'
         uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
       - name: Install Z3 witness dependencies
-        if: steps.changes.outputs.docs_only != 'true'
         run: python3 -m pip install -r scripts/search-requirements.txt
+
+      # Both runners check out the same merge. The other job verifies
+      # generated files, registries, the ledger and the remaining suites.
+      - name: Check links, witnesses and browser regressions
+        if: steps.changes.outputs.docs_only == 'true'
+        env:
+          NEEDS_BROWSER_TESTS: ${{ steps.changes.outputs.needs_browser_tests }}
+        run: |
+          # Check archives, links, review bundles, Z3 witnesses and contributors in parallel.
+          {
+            python3 scripts/verify_all.py --stage checks --ci
+          } &
+          checks_pid=$!
+          status=0
+          # Run both browser suites alongside the read-only site checks.
+          printf '%s\0' \
+            scripts/tests/test_reader_navigation.py scripts/tests/test_review_pages.py \
+            | xargs -0 -n1 -P2 python3 -m unittest || status=1
+          wait "$checks_pid" || status=1
+          exit "$status"
+
+      - name: Start corpus and offline Git regressions for national
+        id: offline
+        if: steps.changes.outputs.docs_only != 'true'
+        env:
+          NEEDS_BROWSER_TESTS: ${{ steps.changes.outputs.needs_browser_tests }}
+        run: |
+          bash scripts/verification/ci_checks.sh start national <<'CHECKS'
+          python3 scripts/verification/run_ci_workers.py --offline national
+          CHECKS
 
       - name: Prepare the cache extraction path
         if: steps.changes.outputs.docs_only != 'true'
@@ -354,7 +416,7 @@ jobs:
             curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           fi
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain | tr -d '\r\n')"
+          "$HOME/.elan/bin/elan" toolchain install "$(tr -d '\r\n' < lean-toolchain)"
 
       # Track the core imports of the independent audit without saving
       # another national archive for unrelated changes to the core library.
@@ -397,6 +459,12 @@ jobs:
           python3 scripts/verify_all.py --stage national
           python3 scripts/verify_all.py --stage norm-verify
           CHECKS
+
+      - name: Require national offline regressions before saving or passing
+        if: steps.changes.outputs.docs_only != 'true' && !cancelled()
+        env:
+          OFFLINE: ${{ steps.offline.outputs.dir }}
+        run: bash scripts/verification/ci_checks.sh wait national "$OFFLINE"
 
       - name: Warm National Lake dependencies for isolated PR workers
         if: steps.changes.outputs.docs_only != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.national-cache.outputs.cache-hit != 'true'

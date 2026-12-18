@@ -54,6 +54,9 @@ class RegressionShardTests(unittest.TestCase):
         for fixture, expected in (
             ("test_outdated_reference_scan.RealCorpusOutdatedReferenceTests", 2),
             ("test_review_proof_bindings.IntegrationTests", 1),
+            ("test_normverify_fast.NormVerifyFastLeanIntegrationTest", 1),
+            ("test_lean_inventory.NativeTheoremInventoryTests", 3),
+            ("test_theorem_map.BuildTests", 2),
         ):
             group = [case(f"{fixture}.test_{i}") for i in range(8)]
             assigned = owners(suite + group)
@@ -96,13 +99,16 @@ class RegressionShardTests(unittest.TestCase):
     def test_worker_groups_always_cover_every_case_once(self):
         from scripts.verification import run_ci_workers as ci
 
-        for cpus, gb, count in ((4, 16, 2), (16, 3, 2), (8, 16, 4)):
-            groups = ci.worker_groups(cpus, gb * 1024**3)
+        for cpus, gb, count in ((4, 16, 3), (16, 3, 3), (8, 16, 4)):
+            early = ci.worker_groups(cpus, gb * 1024**3, offline=True)
+            self.assertEqual(early, (("corpus",),))
+            groups = early + ci.worker_groups(cpus, gb * 1024**3)
             self.assertEqual(len(groups), count)
             self.assertCountEqual([name for group in groups for name in group],
                                   ["probes", "replays", "corpus", "other"])
             for name, identifier in (("probes", runner.PROBE_CLASS), ("probes", "test_repo_infra.T"),
-                                     ("replays", "test_review_followup.T"),
+                                     ("replays", "test_semantic_counterexample_agent.T"),
+                                     ("corpus", "test_review_followup.T"),
                                      ("corpus", "test_sweep_sources.T"), ("other", "test_future_cases.T")):
                 case = unittest.FunctionTestCase(lambda: None)
                 case.id = lambda: f"{identifier}.test_case"
@@ -193,18 +199,20 @@ class RegressionShardTests(unittest.TestCase):
         with patch.object(ci, "worker_groups", return_value=groups), \
                 patch.object(ci, "regress") as regress, patch.object(ci, "checkout"), \
                 patch.object(ci, "prepare_regressions") as prepare, \
-                patch.object(ci, "check_repository") as repository, \
                 patch.object(ci, "seed_lake"), patch.object(ci, "gate_checkout", return_value=""):
             with self.assertRaises(ValueError):
                 ci.run("core", "true", "wrong")
             regress.assert_not_called()
-            repository.assert_not_called()
-            repository.side_effect = RuntimeError("repository failed")
-            with self.assertRaisesRegex(RuntimeError, "repository failed"):
-                ci.run("core", "true", head)
-            ci.run("national", "true", head)
-            repository.assert_called_once_with()
-            repository.side_effect = None
+            with patch.object(ci, "worker_groups", return_value=(("corpus",),)):
+                for lane, indices in ci.SHARDS.items():
+                    regress.reset_mock()
+                    regress.side_effect = RuntimeError("offline failed")
+                    with self.assertRaisesRegex(RuntimeError, "offline failed"):
+                        ci.run(lane, "", head, offline=True)
+                    self.assertCountEqual([c.args[:2] for c in regress.call_args_list],
+                                          [(i, ("corpus",)) for i in indices])
+                regress.side_effect = None
+            prepare.assert_not_called()
             prepare.side_effect = RuntimeError("invalid fixture dependency")
             with self.assertRaisesRegex(RuntimeError, "invalid fixture dependency"):
                 ci.run("national", "true", head)
@@ -243,26 +251,134 @@ class RegressionShardTests(unittest.TestCase):
             self.assertEqual(run.call_count, 1)
             self.assertIn("--no-build", run.call_args.args[0])
             run.return_value.returncode = 0
-            self.assertEqual(ci.gate_checkout("core", gates), str(gates))
+            with patch.object(ci.subprocess, "check_output", side_effect=OSError("query unavailable")):
+                self.assertEqual(ci.gate_checkout("core", gates), str(gates))
             self.assertEqual(run.call_args.args[0], ["cp", "-a", "--reflink=auto", root / ".lake", gates])
 
-    def test_full_core_runs_topic_checks_and_department_builds(self):
+    @unittest.skipUnless(sys.platform == "linux", "Actions uses GNU cp")
+    def test_private_gates_and_regression_workers_copy_only_their_inputs(self):
         from scripts.verification import run_ci_workers as ci
 
-        with patch.object(ci.subprocess, "run") as run:
-            ci.check_repository()
-            self.assertEqual([c.args[0][2:] for c in run.call_args_list], [
-                ["--stage", "topic", "--ci"], ["--stage", "checks", "--ci"],
-                ["--stage", "departments"],
-            ])
-            self.assertTrue(all(c.kwargs["check"] for c in run.call_args_list))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            gates, seed = root / "gate", root / "seed"
+            gates.mkdir()
+            seed.mkdir()
+            record = "CnLawNational/S/CivilCommercial/S001/Part001"
+            source = seed / (record + ".lean")
+            source.parent.mkdir(parents=True)
+            source.touch()
+            cache = Path(".lake/build/lib/lean")
+            olean = cache / (record + ".olean")
+            trace = Path(".lake/build/ir") / (record + ".c.hash")
+            shared = cache / "CnLaw/Kernel/Basic.olean"
+            omitted = (cache / "CnLawNational/S/CivilCommercial/S110.olean", Path(".lake/build/bin/cnlaw-audit"))
+            for artifact in (olean, trace, shared, *omitted):
+                (root / artifact).parent.mkdir(parents=True, exist_ok=True)
+                (root / artifact).write_bytes(b"original")
+            response = record.replace("/", ".") + "\nCnLawNational\nCnLawNational...escape\n"
+            with patch.object(ci.subprocess, "check_output", return_value=response) as query:
+                ci.seed_lake(root, seed)
+                query.assert_not_called()
+                ci.seed_lake(root, seed, "national")
+                ci.copy_gate_cache(root, gates)
+                self.assertIn("--no-build", query.call_args.args[0])
+                self.assertEqual(ci.lake_inputs(root, ()), {record})
+            self.assertTrue((gates / shared).is_file())
+            for checkout in (gates, seed):
+                for artifact in (olean, trace):
+                    self.assertEqual((checkout / artifact).read_bytes(), b"original")
+                    (checkout / artifact).write_bytes(b"rebuilt")
+                    self.assertEqual((root / artifact).read_bytes(), b"original")
+                self.assertFalse(any((checkout / f).exists() for f in omitted))
+            with patch.object(ci.subprocess, "check_output", side_effect=OSError("query unavailable")):
+                self.assertFalse(ci.lake_inputs(root, ci.FAST_TARGETS))
+
+    def test_full_core_runs_topic_checks_and_department_builds(self):
+        steps = (ROOT / ".github/workflows/ci.yml").read_text().split("      - name:")
+        for group, stages in (("site", ["topic --ci", "checks --ci"]), ("departments", ["departments"])):
+            step, = (s for s in steps if f"ci_checks.sh start {group} " in s)
+            commands = textwrap.dedent(step.split("<<'CHECKS'\n")[1]).splitlines()
+            self.assertEqual(commands[:len(stages) + 1],
+                             [f"python3 scripts/verify_all.py --stage {stage}" for stage in stages] + ["CHECKS"])
+
+    @unittest.skipUnless(sys.platform == "linux", "Actions uses flock on Linux")
+    def test_workflow_joins_early_checks_and_rejects_missing_or_failed_results(self):
+        steps = (ROOT / ".github/workflows/ci.yml").read_text().split("      - name:")
+        join = next(s for s in steps if "ci_checks.sh wait site " in s)
+        command = textwrap.dedent(join.split("run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "outputs"
+            env = dict(os.environ, RUNNER_TEMP=temp, GITHUB_OUTPUT=str(output), GITHUB_SHA="a" * 40)
+
+            def start(group, script):
+                output.write_text("")
+                subprocess.run(["bash", "scripts/verification/ci_checks.sh", "start", group],
+                               cwd=ROOT, check=True, env=env, input=script, text=True, timeout=10)
+                return output.read_text().strip().removeprefix("dir=")
+
+            # While the worker is blocked reading a FIFO, its lock must
+            # already be held, even if Actions immediately runs the next step.
+            import fcntl
+
+            fifo = Path(temp) / "release"
+            os.mkfifo(fifo)
+            with fifo.open("r+b", buffering=0) as signal:
+                group = start("national", 'read -r _ < "$RUNNER_TEMP/release"')
+                with (Path(group) / "lock").open("r") as lock:
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                signal.write(b"finish\n")
+                subprocess.run(["bash", "scripts/verification/ci_checks.sh", "wait", "national", group],
+                               cwd=ROOT, env=env, capture_output=True, check=True, timeout=10)
+            corpus = start("core", "echo corpus")
+
+            def collect(site, departments, sha=env["GITHUB_SHA"], offline=corpus):
+                return subprocess.run(["bash", "-eo", "pipefail", "-c", command], cwd=ROOT,
+                                      env=dict(env, SITE=site, DEPARTMENTS=departments, GITHUB_SHA=sha,
+                                               OFFLINE=offline),
+                                      text=True, capture_output=True, timeout=10)
+
+            good = start("site", "echo site")
+            builds = start("departments", "echo builds")
+            result = collect(good, builds)
+            self.assertEqual(result.returncode, 0)
+            self.assertIn("Check group site passed", result.stdout)
+            self.assertIn("Check group departments passed", result.stdout)
+            self.assertNotEqual(collect(good, builds, offline=start("core", "false")).returncode, 0)
+            self.assertNotEqual(collect(builds, good).returncode, 0)
+            self.assertNotEqual(collect(good, builds, "b" * 40).returncode, 0)
+            self.assertNotEqual(collect("", builds).returncode, 0)
+            for failure in ("false\necho unreachable", "false | true", "kill -KILL $$"):
+                failed = start("site", failure)
+                result = collect(failed, builds)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("unreachable", result.stdout)
+                self.assertIn("builds", result.stdout)
+            self.assertNotEqual(collect(good, start("departments", "false")).returncode, 0)
+
+    @unittest.skipUnless(os.name == "posix", "Ubuntu workflow")
+    def test_lightweight_pr_requires_both_parallel_stages(self):
+        steps = (ROOT / ".github/workflows/ci.yml").read_text().split("      - name:")
+        step, = (s for s in steps if "--stage checks --ci" in s and "docs_only == 'true'" in s)
+        command = textwrap.dedent(step.split("run: |\n", 1)[1])
+        stub = """
+        python3() { echo "$3"; test "$3" != "$FAIL"; }
+        xargs() { cat >/dev/null; echo browser; test browser != "$FAIL"; }
+        """
+        for failed in ("", "browser", "checks"):
+            result = subprocess.run(["bash", "-eo", "pipefail", "-c", stub + command],
+                                    env=dict(os.environ, FAIL=failed), capture_output=True,
+                                    text=True, timeout=10)
+            self.assertEqual(bool(result.returncode), bool(failed))
+            self.assertCountEqual(result.stdout.splitlines(), ["browser", "checks"])
 
     @unittest.skipUnless(os.name == "posix", "Ubuntu workflow")
     def test_workflow_commands_require_gates_and_preserve_advisory_status(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertNotIn("--inventory", workflow)
         self.assertIn("needs: [verify, verify-national]", workflow)
-        script = textwrap.dedent(workflow.split("core <<'CHECKS'\n")[1].split("\n          CHECKS")[0])
+        script = textwrap.dedent(workflow.split("run_ci_workers.py core <<'CHECKS'\n")[1].split("\n          CHECKS")[0])
         with tempfile.TemporaryDirectory() as temp:
             summary = Path(temp) / "summary"
             fixture = Path(temp) / "report"
@@ -271,7 +387,10 @@ class RegressionShardTests(unittest.TestCase):
                 summary.write_text("")
                 stub = r"""
                 git() { echo base; }
-                lake() { return 0; }
+                lake() {
+                    echo "lake $* in $PWD" >> "$RUNNER_TEMP/commands"
+                    test "$FAIL" != lake
+                }
                 python3() {
                     echo "$@" >> "$RUNNER_TEMP/commands"
                     if [[ "$*" == *"--report"* ]]; then cat "$RUNNER_TEMP/report"; fi
@@ -296,6 +415,9 @@ class RegressionShardTests(unittest.TestCase):
                     for flag in ["--stage core-proofs", "--base", *gates]:
                         self.assertIn(flag, commands)
                         self.assertNotEqual(run("pull_request", transition, flag, warm=warm)[0], 0)
+                    self.assertIn(f"lake build CnLaw.Generated.NormVerify CnLawNormVerify in {Path.cwd()}", commands)
+                    self.assertEqual(run("pull_request", transition, "lake", warm=warm)[0], 0)
+                    self.assertIn("independent Lean build: 1", summary.read_text())
                     for flag in ("--report", "--check"):
                         self.assertIn(flag, commands)
                         self.assertEqual(run("pull_request", transition, flag, warm=warm)[0], 0)

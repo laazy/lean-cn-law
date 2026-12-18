@@ -371,37 +371,60 @@ class WorkflowTests(unittest.TestCase):
         steps = core.split("      - name:")
         regenerate = next(s for s in steps if "--stage regenerate" in s)
         self.assertNotIn("steps.changes.outputs.docs_only", regenerate)
-        # Both paths run the repository checks. Full PRs delegate them to
-        # the same core worker as the proofs, after verifying generated files.
-        for stage in ("topic --ci", "checks --ci"):
-            step = next(s for s in steps if f"--stage {stage}" in s)
-            self.assertIn("if: steps.changes.outputs.docs_only == 'true'", step)
+        # Full PRs start independent checks after verifying generated
+        # files. Their results must gate the job and any new main cache.
+        for job, stage in ((core, "topic"), (national, "checks")):
+            step, = (s for s in job.split("      - name:")
+                     if f"--stage {stage} --ci" in s and "docs_only == 'true'" in s)
+            self.assertNotIn("continue-on-error", step)
+        site = next(s for s in steps if "ci_checks.sh start site " in s)
+        departments = next(s for s in steps if "ci_checks.sh start departments " in s)
+        join = next(s for s in steps if "ci_checks.sh wait site " in s)
+        for step in (site, departments, join):
+            self.assertIn("if: steps.changes.outputs.docs_only != 'true'", step)
+            self.assertNotIn("continue-on-error", step)
+        self.assertLess(core.index("Require generated files to be in sync"), core.index(site))
+        self.assertLess(core.index("Install Z3 witness dependencies"), core.index(site))
+        self.assertLess(core.index(site), core.index("Cache elan"))
+        self.assertLess(core.index("Install elan and pinned Lean toolchain"), core.index(departments))
+        self.assertLess(core.index(departments), core.index("Cache Lake build artifacts"))
+        self.assertLess(core.index(join), core.index("actions/cache/save@"))
+        for label in ("site-checks", "department-checks"):
+            self.assertIn("steps." + label + ".outputs.dir", join)
+        self.assertIn("ci_checks.sh wait departments", join)
         full = next(s for s in steps if "run_ci_workers.py core " in s)
         self.assertIn("if: steps.changes.outputs.docs_only != 'true'", full)
         self.assertLess(core.index("Require generated files to be in sync"), core.index(full))
-        doc_reg_step = next(
-            s for s in core.split("      - name:")
-            if s.lstrip().startswith("Check documentation, site and governance regressions")
-        )
-        self.assertRegex(doc_reg_step, r"(?m)^        if:\s*steps\.changes\.outputs\.docs_only == 'true'\s*$")
-        run_match = re.search(r"(?m)^        run:\s*\|\s*\n((?:          .*\n?)+)", doc_reg_step)
-        self.assertIsNotNone(run_match, "Missing multiline run block in docs_only regression step")
-        raw_lines = [line.strip() for line in run_match.group(1).splitlines() if line.strip() and not line.strip().startswith("#")]
-        unfolded = re.sub(r"\\\n\s*", " ", "\n".join(raw_lines))
-        commands = [shlex.split(cmd, comments=True) for cmd in unfolded.splitlines() if cmd.strip()]
-        # Check both failure paths, including the exit code of the background worker.
-        self.assertEqual(commands[:5], [
-            ["{"], ["python3", "scripts/verify_all.py", "--stage", "checks", "--ci"], ["}", "&"],
-            ["checks_pid=$!"], ["status=0"],
-        ])
-        self.assertEqual(commands[6:], [["wait", "$checks_pid", "||", "status=1"], ["exit", "$status"]])
-        command = commands[5]
-        self.assertEqual(command[:2], ["printf", r"%s\0"])
-        self.assertEqual(command[-10:], [
-            "|", "xargs", "-0", "-n1", "-P4", "python3", "-m", "unittest", "||", "status=1",
-        ])
-        # Every documentation suite must be passed to unittest exactly once.
-        self.assertCountEqual(command[2:-10], (
+        # On a lightweight PR both jobs run regressions. Only the browser
+        # job also joins a background process. Keep both failure paths.
+        files = []
+        for job in (core, national):
+            step, = (s for s in job.split("      - name:") if "| xargs" in s)
+            self.assertIn("if: steps.changes.outputs.docs_only == 'true'", step)
+            self.assertNotIn("continue-on-error", step)
+            self.assertLess(job.index("Install Z3"), job.index(step))
+            for setup in job.split("      - name:"):
+                if setup.lstrip().startswith(("Set up Python", "Install Z3")):
+                    self.assertNotIn("if:", setup)
+            script = step.split("run: |\n", 1)[1]
+            unfolded = re.sub(r"\\\n\s*", " ", script)
+            commands = [args for line in unfolded.splitlines() if (args := shlex.split(line, comments=True))]
+            if job == national:
+                self.assertEqual(commands[:5], [
+                    ["{"], ["python3", "scripts/verify_all.py", "--stage", "checks", "--ci"], ["}", "&"],
+                    ["checks_pid=$!"], ["status=0"],
+                ])
+                self.assertEqual(commands[6:], [["wait", "$checks_pid", "||", "status=1"], ["exit", "$status"]])
+                self.assertEqual(commands[5][-2:], ["||", "status=1"])
+                command = commands[5][:-2]
+            else:
+                command, = commands
+            self.assertEqual(command[:2], ["printf", r"%s\0"])
+            self.assertEqual(command[-8:], [
+                "|", "xargs", "-0", "-n1", "-P2" if job == national else "-P4", "python3", "-m", "unittest",
+            ])
+            files.extend(command[2:-8])
+        self.assertCountEqual(files, (
             "scripts/tests/test_ci_scope.py",
             "scripts/tests/test_contribution_brief.py",
             "scripts/tests/test_edition_links.py",
@@ -425,6 +448,15 @@ class WorkflowTests(unittest.TestCase):
             self.assertLess(job.index('python3 -I "$RUNNER_TEMP/ci_scope.py"'),
                             job.index("python3 scripts/"))
             self.assertIn(f"run_ci_workers.py {lane} ", job)
+            offline = next(s for s in job.split("      - name:") if f"run_ci_workers.py --offline {lane}" in s)
+            wait = next(s for s in job.split("      - name:") if f"ci_checks.sh wait {lane} " in s)
+            self.assertIn("steps.offline.outputs.dir", wait)
+            self.assertLess(job.index("Install Z3"), job.index(offline))
+            self.assertLess(job.index(offline), job.index("Cache elan"))
+            self.assertLess(job.index(wait), job.index("actions/cache/save@"))
+            for step in (offline, wait):
+                self.assertIn("if: steps.changes.outputs.docs_only != 'true'", step)
+                self.assertNotIn("continue-on-error", step)
 
         # The audits share the primary Lake tree. Both must pass before a
         # cache save, even when the parallel regression workers all pass.
@@ -454,9 +486,8 @@ class WorkflowTests(unittest.TestCase):
         for lane, job in (("core", core), ("national", national)):
             step = next(s for s in job.split("      - name:") if f"run_ci_workers.py {lane} " in s)
             self.assertIn(env_line, step)
+            early = next(s for s in job.split("      - name:") if f"run_ci_workers.py --offline {lane}" in s)
+            self.assertIn(env_line, early)
             self.assertIn("if: steps.changes.outputs.docs_only != 'true'", step)
-        doc_reg_step = next(
-            s for s in core.split("      - name:")
-            if s.lstrip().startswith("Check documentation, site and governance regressions")
-        )
-        self.assertIn(env_line, doc_reg_step)
+            light, = (s for s in job.split("      - name:") if "| xargs" in s)
+            self.assertIn(env_line, light)
