@@ -62,7 +62,7 @@ def probe_workers(ids, count):
     # The core runner also executes the repository checks, the PR gates
     # and a larger audit. Give the national runner more of the compiled
     # probes. Other shard counts keep their original uniform distribution.
-    shares = (3, 5, 3, 5) if count == 4 else (1,) * count
+    shares = (5, 9, 5, 9) if count == 4 else (1,) * count
     loads = [0] * count
     for tid in sorted(costs, key=lambda key: (-costs[key], key)):
         worker = min(range(count), key=lambda i: loads[i] / shares[i])
@@ -130,6 +130,12 @@ CORPUS_MODULES = {
     "test_reader_navigation", "test_national_norm_review", "test_review_evidence",
     "test_review_bindings", "test_defect_ledger", "test_review_pages", "test_theorem_map",
     "test_admin_regs_z3_sweep", "test_cross_level_cascade_audit", "test_outdated_reference_scan",
+    # These read committed data or run Python tools in temporary fixtures.
+    # Leave tests of compiled declarations and Lean subprocesses until Lake
+    # is ready, even if they exercise a similarly named report.
+    "test_norm_review_question", "test_decompose_compound_penalties",
+    "test_citation_candidates", "test_citation_evidence_gaps", "test_admin_version_history",
+    "test_national_z3_summary", "test_national_z3_status",
 }
 
 
@@ -139,9 +145,8 @@ def case_group(case):
     cls, _, method = name.rpartition(".")
     if cls == PROBE_CLASS:
         return "replays" if method in REPLAY_PROBES else "probes"
-    # Run the repository-wide ledger and Git checks alongside the corpus
-    # scans on a separate worker, without changing their shard or runner.
-    if module == "test_repo_infra":
+    # Builder probes use the same compiled helpers as conformance tests.
+    if module == "test_repo_infra" or cls == "test_legal_model_builders.LegalModelBuildersLeanVerificationTest":
         return "probes"
     if module == "test_semantic_counterexample_agent":
         return "replays"

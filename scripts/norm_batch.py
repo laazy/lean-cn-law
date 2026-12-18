@@ -188,14 +188,20 @@ def render_lean(result, index=None):
         out.append("  externalFacts := " + lean_list(map(literal, row.get("external_facts", []))) + " }")
         loc = owner_loc(ps[0], index)
         out.append(f"example : (Coverage.mk {section(ps[0])} [⟨{loc}, [{name}.rule], true⟩] []).ok = true := by decide")
-        for i, p in enumerate(ps):
-            expr = name + ".source" if i == 0 else f"({name}.targets[{i-1}]'(by decide))"
-            path = lean_list(map(str, p.path))
-            out.append(f"example : TextPosition.ofPath? Generated.corpusDigest? {section(p)} {path} = some {expr} := by decide")
-            out.append(
-                f"example : (match CorpusPosition.resolveAt {expr} {name}.asOf with "
-                "| .determined .inForce _ => true | _ => false) = true := by decide"
-            )
+        # Within a single proof the kernel can share reductions of the
+        # validity tables. Bound the depth even for records with many refs.
+        positions_per_proof = 8
+        for start in range(0, len(ps), positions_per_proof):
+            checks = []
+            for i, p in enumerate(ps[start:start + positions_per_proof], start):
+                expr = name + ".source" if i == 0 else f"({name}.targets[{i-1}]'(by decide))"
+                path = lean_list(map(str, p.path))
+                checks.append(f"(TextPosition.ofPath? Generated.corpusDigest? {section(p)} {path} = some {expr})")
+                checks.append(
+                    f"((match CorpusPosition.resolveAt {expr} {name}.asOf with "
+                    "| .determined .inForce _ => true | _ => false) = true)"
+                )
+            out.append("example :\n    " + " ∧\n    ".join(checks) + " := by decide +kernel")
         out.append("")
     return "\n".join(out + ["end CnLaw.OfflineNormBatch", ""])
 

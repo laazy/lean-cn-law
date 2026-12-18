@@ -206,10 +206,13 @@ example : selectedOn 20190101 (.dotted 91 "400") = some .unknown := by decide
         if c := span.coverage:
             ids = ", ".join(map(key, c.headings))
             evidence = f'(some ("{c.corpus}", "{c.scope}", [{ids}]))'
+        # Both modes query the same span. A conjunction lets the kernel
+        # reduce its ordering and coverage data once per fixture.
+        checks = []
         for live in (False, True):
             previous = span.predecessors(corpus, live_only=live)
             for n in span:
                 expected = f"some {key(previous[n])}" if n in previous else "none"
-                lines.append(f"example : s{i}.previous? {evidence} {key(n)} {str(live).lower()} "
-                             f"= {expected} := by decide")
+                checks.append(f"(s{i}.previous? {evidence} {key(n)} {str(live).lower()} = {expected})")
+        lines.append("example :\n    " + " ∧\n    ".join(checks) + " := by decide +kernel")
     return "\n".join(lines) + "\n"

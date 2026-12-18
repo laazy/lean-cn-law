@@ -165,50 +165,34 @@ def run_regressions(lane, seed, *, offline=False):
             worker.result()
 
 
-def copy_gate_cache(root, target):
-    # The advisory report scans all semantics modules but only imports a
-    # subset of the national corpus. Keep the main executable and unrelated
-    # national records in the primary checkout. Lake checks every target.
-    inputs = lake_inputs(root, ("CnLaw", "CnLaw.Generated.NormVerify", "CnLawNormVerify",
-                                "CnLawNormVerify.Conformance", "CnLawNormVerify.Adapter"))
-    if not inputs:
-        subprocess.run(["cp", "-a", "--reflink=auto", root / ".lake", target], check=True)
-        return
-    modules = {"CnLaw", "CnLawNormVerify"} | {p for p in inputs if p.startswith("CnLawNational/")}
-    files = []
-    for tree in ("lib/lean", "ir"):
-        directory = root / ".lake/build" / tree
-        for name in ("CnLaw", "CnLawNormVerify"):
-            if (directory / name).is_dir():
-                files.append((directory / name).relative_to(root))
-        for name in modules:
-            module = directory / name
-            files.extend(p.relative_to(root) for p in module.parent.glob(module.name + ".*"))
-    for offset in range(0, len(files), 512):
-        subprocess.run(["cp", "-a", "--parents", "--reflink=auto",
-                        *files[offset:offset + 512], target], cwd=root, check=True)
-
-
-def gate_checkout(lane, target):
-    # Standalone PR gates need the full import graph. With a cold cache,
-    # run them in sequence to reuse the proofs' initial compilation.
-    build = ROOT / ".lake/build"
+def parallel_gates(lane):
+    # With a cold cache or stale common dependencies, let the primary
+    # proofs populate the shared checkout before starting the gates.
     if (lane != "core" or os.environ.get("GITHUB_EVENT_NAME") != "pull_request"
-            or not (build / "lib/lean/CnLaw.olean").is_file()
-            or shutil.disk_usage(target).free < 8 * 1024**3):
-        return ""
-    # A restored .olean can predate changes to dependencies of most models.
-    # Let Lake detect those changes before duplicating a full rebuild.
+            or not (ROOT / ".lake/build/lib/lean/CnLaw.olean").is_file()
+            or not shutil.which("flock")):
+        return False
     ready = subprocess.run(["lake", "--no-build", "build", "CnLaw.Kernel.LegalModel.Attributes",
                             "CnLaw.Semantics.Shared.ActionVocabulary", "CnLaw.Generated.ValidityEvents"],
                            cwd=ROOT, stdout=subprocess.DEVNULL)
-    if ready.returncode:
-        print("Reusing the primary build for PR gates (shared dependencies need a rebuild).", flush=True)
-        return ""
-    # Copy into the empty private directory while the seed fetches its Git
-    # objects. The primary build waits for this copy before opening Lake.
-    copy_gate_cache(ROOT, target)
-    return str(target)
+    return ready.returncode == 0
+
+
+def primary_env(folder, parallel):
+    # Only the main PR commands use this launcher. Never put it on the
+    # workflow PATH or pass it to the private regression checkouts.
+    env = dict(os.environ, CNLAW_CI_LAKE="", CNLAW_NATIVE_INVENTORY="1")
+    if parallel:
+        lake = shutil.which("lake")
+        if not lake:
+            raise RuntimeError("Lake is required for the PR checks")
+        launcher = Path(folder) / "lake"
+        shutil.copyfile(Path(__file__).with_name("ci_lake.sh"), launcher)
+        launcher.chmod(0o700)
+        # Keep the name of the elan proxy instead of resolving its symlink.
+        env["CNLAW_CI_LAKE"] = os.path.abspath(lake)
+        env["PATH"] = str(folder) + os.pathsep + os.environ["PATH"]
+    return env
 
 
 def run(lane, script, sha, *, offline=False):
@@ -228,20 +212,14 @@ def run(lane, script, sha, *, offline=False):
         tempfile.TemporaryDirectory(prefix="pr-gates-") as gates,
         ThreadPoolExecutor(max_workers=2) as pool,
     ):
-        gate = pool.submit(gate_checkout, lane, Path(gates))
+        gate = pool.submit(parallel_gates, lane)
         seed = Path(folder)
         checkout(ROOT, seed, sha)
-        # Both copies only read the primary cache. Start the private tests
-        # as soon as their small seed is ready, even if the full PR cache
-        # is still being copied. Only the primary build can mutate ROOT.
+        # The regression checkouts and build outputs remain private. Finish
+        # reading the original cache before either primary check opens it.
         seed_lake(ROOT, seed, lane)
         regressions = pool.submit(run_regressions, lane, seed)
-        gate_dir = gate.result()
-        if gate_dir:
-            checkout(ROOT, Path(gate_dir), sha)
-        # Private regression fixtures may supply their own Lean command and
-        # import root. Only the actual runner builds the native inventory.
-        env = dict(os.environ, PR_GATE_DIR=gate_dir, CNLAW_NATIVE_INVENTORY="1")
+        env = primary_env(gates, gate.result())
         # Keep primary checks in the original checkout, including its Lake cache.
         # Pass the script as an argument so child commands cannot consume it.
         subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=ROOT, check=True, env=env)

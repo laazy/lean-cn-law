@@ -204,7 +204,15 @@ def lean_appendix_checks(corpus: str) -> str:
     sections = re.split(r"^## 附件[1-4]:$", corpus, flags=re.MULTILINE)
     if len(sections) != 5:
         raise ValueError("Missing retirement appendices")
-    checks = ["import CnLaw.Semantics.Social.Pension.FlexibleRetirement", "open CnLaw.Semantics.FlexibleRetirement"]
+    # Elaborate the three equalities once. Keep one kernel-checked example
+    # per original row so a failing cohort still has its own source line.
+    checks = [
+        "import CnLaw.Semantics.Social.Pension.FlexibleRetirement",
+        "open CnLaw.Semantics.FlexibleRetirement",
+        "private abbrev matchesRow (category : Category) (birth age retirement delay : Nat) : Prop :=",
+        "  statutoryMonth category birth = retirement ∧ birth + age = retirement ∧",
+        "  statutoryIncrease category birth = delay",
+    ]
     for section, category, first, count in zip(sections[1:4], CATEGORIES, FIRST_YEARS, ROW_COUNTS):
         rows = _table_rows(section, AGE_COLUMNS)
         if [_month(r[0]) for r in rows] != list(range(12 * first, 12 * first + count)):
@@ -215,8 +223,7 @@ def lean_appendix_checks(corpus: str) -> str:
                 raise ValueError(f"Invalid retirement age or delay: {age!r}, {delay!r}")
             months = 12 * int(age_match[1]) + int(age_match[2] or 0)
             b, r = _month(birth), _month(retirement)
-            checks.append(f"example : statutoryMonth .{category} {b} = {r} ∧ "
-                          f"{b} + {months} = {r} ∧ statutoryIncrease .{category} {b} = {delay} := by decide")
+            checks.append(f"example : matchesRow .{category} {b} {months} {r} {delay} := by decide +kernel")
     rows = _table_rows(sections[4], MINIMUM_COLUMNS)
     if [r[0] for r in rows] != [f"{y}年" for y in range(2025, 2040)]:
         raise ValueError("Incomplete retirement minimum contribution schedule")

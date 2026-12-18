@@ -126,6 +126,8 @@ def parseAudit (env : Environment) (auditPath : System.FilePath) : IO (Array Nam
     audited := audited.push <| name.replacePrefix `_root_ .anonymous
   return audited
 
+private abbrev ByteSpan := Nat × Nat
+
 /-- Emit one JSON inventory of explicit public theorems and active audit commands. -/
 def collectInventory (root : System.FilePath) (modules : Array Name)
     (auditPath : System.FilePath) (replayPaths : Array System.FilePath := #[]) : CommandElabM Unit := do
@@ -133,7 +135,7 @@ def collectInventory (root : System.FilePath) (modules : Array Name)
   liftIO <| checkReplayDeclarations env replayPaths
   let imported := Std.HashSet.ofArray env.header.moduleNames
   let mut sources : Std.HashMap Name FileMap := {}
-  let mut expectedSpans : Std.HashMap Name (Array (Nat × Nat)) := {}
+  let mut expectedSpans : Std.HashMap Name (Std.HashMap ByteSpan (Option ByteSpan)) := {}
   for mod in modules do
     unless imported.contains mod do
       throwError "Project source module was not imported for inventory: {mod}"
@@ -142,21 +144,29 @@ def collectInventory (root : System.FilePath) (modules : Array Name)
   let scans ← liftIO <| modules.mapM fun mod => IO.asTask do
     let path := (mod.components.foldl (fun path part => path / part.getString!) root).addExtension "lean"
     let (fileMap, commands) ← parseCheckedFile env path
-    let mut spans := #[]
+    let mut spans : Std.HashMap ByteSpan (Option ByteSpan) := {}
     for cmd in commands do
       match theoremSpans cmd (attributeMetadata := mod == `CnLaw.Kernel.LegalModel.Attributes)
         (compatibilityMetadata := mod == `CnLaw.Kernel.TemporalValidity ||
           mod == `CnLaw.Generated.DatedReferenceData) with
       | .error message => throw <| IO.userError s!"{mod}: {message}"
-      | .ok found => spans := spans ++ found
+      | .ok found =>
+        for id in found do
+          -- A top-level theorem already has a complete, error-free command
+          -- parse. For wrappers such as `mutual` and `… in`, keep checking
+          -- the compiler's inner declaration separately below.
+          let whole := if cmd.isOfKind ``Parser.Command.declaration then
+            cmd.getRange? |>.map fun r => (r.start.byteIdx, r.stop.byteIdx)
+          else none
+          spans := spans.insert id whole
     return (fileMap, spans)
   for mod in modules, scan in scans do
     let (fileMap, spans) ← liftIO <| IO.ofExcept scan.get
     sources := sources.insert mod fileMap
     expectedSpans := expectedSpans.insert mod spans
 
-  let mut entries : Array (Name × Name) := #[]
-  let mut coveredSpans : Std.HashMap Name (Array (Nat × Nat)) := {}
+  let mut entries : Array (String × String) := #[]
+  let mut coveredSpans : Std.HashSet (Name × ByteSpan) := {}
   let mut ignoredWithoutRange := 0
   for (name, ci) in env.constants do
     -- The one attribute-registration module may use initialize, but it must not
@@ -175,31 +185,34 @@ def collectInventory (root : System.FilePath) (modules : Array Name)
         continue
     let span := ((fileMap.ofPosition ranges.selectionRange.pos).byteIdx,
       (fileMap.ofPosition ranges.selectionRange.endPos).byteIdx)
-    unless expectedSpans[mod]!.contains span do
-      throwError "Public theorem {name} in {mod} has no corresponding explicit source declaration"
-    let bytes := fileMap.source.toUTF8.extract
-      (fileMap.ofPosition ranges.range.pos).byteIdx
-      (fileMap.ofPosition ranges.range.endPos).byteIdx
-    let some snippet := String.fromUTF8? bytes
-      | throwError "Invalid UTF-8 declaration range for {name} in {mod}"
-    match Parser.runParserCategory env `command snippet with
-    | .error message =>
-        throwError "Could not parse declaration range for {name} in {mod}: {message}"
-    | .ok stx =>
-        unless stx.isOfKind ``Parser.Command.declaration &&
-            stx[1].isOfKind ``Parser.Command.theorem do
-          throwError "Unsupported public theorem declaration for {name} in {mod}: {stx.getKind}"
-        entries := entries.push (name, mod)
-        coveredSpans := coveredSpans.insert mod ((coveredSpans.getD mod #[]).push span)
+    let some whole := expectedSpans[mod]![span]?
+      | throwError "Public theorem {name} in {mod} has no corresponding explicit source declaration"
+    let start := (fileMap.ofPosition ranges.range.pos).byteIdx
+    let stop := (fileMap.ofPosition ranges.range.endPos).byteIdx
+    -- Reuse the parsed command only if both the identifier and the full
+    -- declaration range agree with the compiled metadata in this module.
+    -- Standalone parsing starts at column zero, which can affect layout.
+    if ranges.range.pos.column != 0 || whole != some (start, stop) then
+      let some snippet := String.fromUTF8? (fileMap.source.toUTF8.extract start stop)
+        | throwError "Invalid UTF-8 declaration range for {name} in {mod}"
+      match Parser.runParserCategory env `command snippet with
+      | .error message =>
+          throwError "Could not parse declaration range for {name} in {mod}: {message}"
+      | .ok stx =>
+          unless stx.isOfKind ``Parser.Command.declaration &&
+              stx[1].isOfKind ``Parser.Command.theorem do
+            throwError "Unsupported public theorem declaration for {name} in {mod}: {stx.getKind}"
+    entries := entries.push (name.toString, mod.toString)
+    coveredSpans := coveredSpans.insert (mod, span)
 
   for mod in modules do
-    for span in expectedSpans[mod]! do
-      unless (coveredSpans.getD mod #[]).contains span do
+    for (span, _) in expectedSpans[mod]! do
+      unless coveredSpans.contains (mod, span) do
         throwError "Explicit theorem in {mod} at byte {span.1} is missing from the compiled inventory"
 
-  let sortedEntries := entries.qsort fun a b => a.1.toString < b.1.toString
+  let sortedEntries := entries.qsort fun a b => a.1 < b.1
   let theorems := sortedEntries.map fun (name, mod) => Json.mkObj [
-    ("name", toJson name.toString), ("module", toJson mod.toString)]
+    ("name", toJson name), ("module", toJson mod)]
   let audited ← liftIO <| parseAudit env auditPath
   let result := Json.mkObj [
     ("theorems", toJson theorems),

@@ -67,6 +67,10 @@ def lean_cmd(inner: str) -> list[str]:
             "-lc",
             f'export PATH="$HOME/.elan/bin:$PATH"; cd "{wsl_root}" && {inner}',
         ]
+    if os.environ.get("CNLAW_CI_LAKE"):
+        # CI has selected the pinned toolchain and a private Lake launcher.
+        # A login shell would replace the worker's PATH and bypass the lock.
+        return ["bash", "-c", inner]
     return ["bash", "-lc", f'export PATH="$HOME/.elan/bin:$PATH"; {inner}']
 
 

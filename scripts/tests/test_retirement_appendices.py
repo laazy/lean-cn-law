@@ -152,7 +152,13 @@ class RetirementAppendicesTests(unittest.TestCase):
 
     def test_lean_input_checks_all_cohorts_and_years(self):
         text = (ROOT / "corpus" / f"{CORPUS_ID}.md").read_text(encoding="utf-8")
-        self.assertEqual(lean_appendix_checks(text).count("\nexample :"), 423)
+        checks = lean_appendix_checks(text)
+        self.assertEqual(checks.count("\nexample : matchesRow "), 408)
+        self.assertEqual(checks.count("\nexample : minimumMonths "), 15)
+        self.assertEqual(checks.count("\nexample :"), 423)
+        self.assertIn("statutoryMonth category birth = retirement ∧ birth + age = retirement ∧", checks)
+        self.assertIn("statutoryIncrease category birth = delay", checks)
+        self.assertIn("matchesRow .male60 23580 721 24301 1", checks)
         missing = text.replace("| 1965年1月 | 60岁1个月 | 2025年2月 | 1 |\n", "", 1)
         self.assertNotEqual(missing, text)
         with self.assertRaisesRegex(ValueError, "Missing or repeated retirement cohort"):

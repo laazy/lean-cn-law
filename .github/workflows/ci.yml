@@ -220,7 +220,6 @@ jobs:
           NEEDS_BROWSER_TESTS: ${{ steps.changes.outputs.needs_browser_tests }}
         run: |
           python3 scripts/verification/run_ci_workers.py core <<'CHECKS'
-          proofs_dir=$PWD
           finish_pr() {
             local status=$?
             # Only this informational report can fail without blocking a merge.
@@ -230,13 +229,12 @@ jobs:
             report_status=$?
             python3 scripts/build_norm_verify.py --check
             generation_status=$?
-            # Discovery can run beside the proofs. The final Lake command
-            # requests two targets that the core axiom audit also builds.
-            # Wait for its writer before reusing that checkout at the same SHA.
+            # The gates and proofs use the same checkout. Join the required
+            # proofs before running the final standalone Lake command.
             if [[ -n "$proofs_pid" ]]; then
               wait "$proofs_pid" || status=$?
             fi
-            (cd "$proofs_dir" && lake build CnLaw.Generated.NormVerify CnLawNormVerify)
+            lake build CnLaw.Generated.NormVerify CnLawNormVerify
             build_status=$?
             {
               echo '### 法源绑定及 Norm–Semantics 核验（非合并门禁）'
@@ -281,11 +279,9 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             trap finish_pr EXIT
           fi
-          if [[ "$GITHUB_EVENT_NAME" == pull_request && -n "$PR_GATE_DIR" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && -n "$CNLAW_CI_LAKE" ]]; then
             run_proofs &
             proofs_pid=$!
-            cd "$PR_GATE_DIR"
-            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           else
             run_proofs
           fi

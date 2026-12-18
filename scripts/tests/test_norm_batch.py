@@ -43,6 +43,23 @@ class NormBatchTest(unittest.TestCase):
         self.assertIn("CorpusPosition.resolveAt", lean)
         self.assertIn(".determined .inForce", lean)
 
+    def test_proof_batches_check_the_source_and_every_reference_in_order(self):
+        row = deepcopy(self.rows[1])
+        row["refs"] *= 6  # several full batches and a non-empty tail
+        lean = render_lean(self.check(row), self.index)
+        expressions = ["record_1.source", *(
+            f"(record_1.targets[{i}]'(by decide))" for i in range(len(row["refs"]))
+        )]
+        paths = [line.strip() for line in lean.splitlines() if "TextPosition.ofPath?" in line]
+        validity = [line.strip() for line in lean.splitlines() if "CorpusPosition.resolveAt " in line]
+        self.assertEqual(len(paths), len(expressions))
+        self.assertEqual(len(validity), len(expressions))
+        for expr, path, check in zip(expressions, paths, validity):
+            self.assertIn(f"= some {expr})", path)
+            self.assertIn(f"resolveAt {expr} record_1.asOf", check)
+            self.assertIn(".determined .inForce _ => true | _ => false) = true", check)
+        self.assertEqual(lean.count(" := by decide +kernel"), 3)
+
     def test_provenance_rejections(self):
         for key in ("model", "prompt", "schema"):
             row = self.first()

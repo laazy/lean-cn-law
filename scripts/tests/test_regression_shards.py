@@ -107,8 +107,13 @@ class RegressionShardTests(unittest.TestCase):
             self.assertCountEqual([name for group in groups for name in group],
                                   ["probes", "replays", "corpus", "other"])
             for name, identifier in (("probes", runner.PROBE_CLASS), ("probes", "test_repo_infra.T"),
+                                     ("probes", "test_legal_model_builders.LegalModelBuildersLeanVerificationTest"),
                                      ("replays", "test_semantic_counterexample_agent.T"),
                                      ("corpus", "test_review_followup.T"),
+                                     ("corpus", "test_national_z3_summary.T"),
+                                     ("corpus", "test_citation_candidates.CitationCandidatesTest"),
+                                     ("other", "test_lean_inventory.NativeTheoremInventoryTests"),
+                                     ("other", "test_evaluate_elements.ElementTests"),
                                      ("corpus", "test_sweep_sources.T"), ("other", "test_future_cases.T")):
                 case = unittest.FunctionTestCase(lambda: None)
                 case.id = lambda: f"{identifier}.test_case"
@@ -199,7 +204,7 @@ class RegressionShardTests(unittest.TestCase):
         with patch.object(ci, "worker_groups", return_value=groups), \
                 patch.object(ci, "regress") as regress, patch.object(ci, "checkout"), \
                 patch.object(ci, "prepare_regressions") as prepare, \
-                patch.object(ci, "seed_lake"), patch.object(ci, "gate_checkout", return_value=""):
+                patch.object(ci, "seed_lake"), patch.object(ci, "parallel_gates", return_value=False):
             with self.assertRaises(ValueError):
                 ci.run("core", "true", "wrong")
             regress.assert_not_called()
@@ -232,37 +237,108 @@ class RegressionShardTests(unittest.TestCase):
                 with self.assertRaises(subprocess.CalledProcessError):
                     ci.run(lane, "false\ntrue", head)
 
-    def test_stale_lake_cache_does_not_start_a_second_full_build(self):
+    def test_only_a_warm_core_pr_can_share_the_build(self):
         from scripts.verification import run_ci_workers as ci
 
         with tempfile.TemporaryDirectory() as tmp, patch.object(ci, "ROOT", Path(tmp)), \
                 patch.dict(os.environ, GITHUB_EVENT_NAME="pull_request"), \
-                patch.object(ci.shutil, "disk_usage") as usage, patch.object(ci.subprocess, "run") as run:
-            usage.return_value.free = 16 * 1024**3
-            root = Path(tmp)
-            gates = root / "gates"
-            self.assertEqual(ci.gate_checkout("core", gates), "")
+                patch.object(ci.shutil, "which", return_value="/usr/bin/flock") as which, \
+                patch.object(ci.subprocess, "run") as run:
+            self.assertFalse(ci.parallel_gates("core"))
             run.assert_not_called()
-            artifact = root / ".lake/build/lib/lean/CnLaw.olean"
+            artifact = Path(tmp) / ".lake/build/lib/lean/CnLaw.olean"
             artifact.parent.mkdir(parents=True)
             artifact.touch()
             run.return_value.returncode = 3
-            self.assertEqual(ci.gate_checkout("core", gates), "")
-            self.assertEqual(run.call_count, 1)
+            self.assertFalse(ci.parallel_gates("core"))
             self.assertIn("--no-build", run.call_args.args[0])
             run.return_value.returncode = 0
-            with patch.object(ci.subprocess, "check_output", side_effect=OSError("query unavailable")):
-                self.assertEqual(ci.gate_checkout("core", gates), str(gates))
-            self.assertEqual(run.call_args.args[0], ["cp", "-a", "--reflink=auto", root / ".lake", gates])
+            self.assertTrue(ci.parallel_gates("core"))
+            self.assertFalse(ci.parallel_gates("national"))
+            with patch.dict(os.environ, GITHUB_EVENT_NAME="push"):
+                self.assertFalse(ci.parallel_gates("core"))
+            which.return_value = None
+            self.assertFalse(ci.parallel_gates("core"))
 
-    @unittest.skipUnless(sys.platform == "linux", "Actions uses GNU cp")
-    def test_private_gates_and_regression_workers_copy_only_their_inputs(self):
+    @unittest.skipUnless(sys.platform == "linux", "The shared PR build uses Linux flock")
+    def test_shared_lake_checks_before_writing_and_propagates_failures(self):
+        import fcntl
+        import select
+        import shutil
+        from scripts.verification import run_ci_workers as ci, verify
+
+        if not shutil.which("flock"):
+            self.skipTest("flock is unavailable")
+        with tempfile.TemporaryDirectory() as tmp:
+            launcher = Path(tmp) / "bin"
+            launcher.mkdir()
+            lake = Path(tmp) / "lake"
+            lake.write_text("""#!/bin/bash
+set -eu
+echo "$@" >> "$TRACE"
+if [[ $1 == --no-build && $4 == build ]]; then
+    echo "checking ${*:5}"
+    if [[ -p $READY ]]; then echo ready > "$READY"; fi
+    exit "$PROBE"
+fi
+if flock -xn "$LOCK" true; then exit 90; fi
+if [[ $1 == env || $1 == --no-build ]]; then
+    flock -sn "$LOCK" true || exit 91
+elif flock -sn "$LOCK" true; then
+    exit 92
+fi
+echo "$@"
+exit "$STATUS"
+""")
+            lake.chmod(0o700)
+            lock, ready, trace = launcher / "lake.lock", Path(tmp) / "ready", Path(tmp) / "trace"
+            with patch.dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"]):
+                self.assertEqual(ci.primary_env(launcher, False)["PATH"], os.environ["PATH"])
+                env = ci.primary_env(launcher, True)
+                self.assertEqual(shutil.which("lake"), str(lake))
+            env.update(PROBE="0", STATUS="0", LOCK=str(lock), READY=str(ready), TRACE=str(trace))
+            with patch.dict(os.environ, env):
+                self.assertEqual(shutil.which("lake"), str(launcher / "lake"))
+                output = subprocess.check_output(verify.lean_cmd("lake env lean --stdin"), text=True, timeout=15)
+                self.assertEqual(output, "env lean --stdin\n")
+                with lock.open("r") as reader:
+                    fcntl.flock(reader, fcntl.LOCK_SH)
+                    cmd = ["lake", "build", "A", "B"]
+                    probe = subprocess.check_output(cmd, text=True, timeout=15)
+                    self.assertEqual(probe, "checking A B\n")
+                    # No duplicate output from the preflight or second execution.
+                    for args in (["exe", "tool"], ["-q", "query", "+Mod:dynlib"]):
+                        out = subprocess.check_output(["lake", *args], text=True, timeout=15)
+                        self.assertEqual(out, "--no-build --no-cache " + " ".join(args) + "\n")
+                        self.assertEqual(trace.read_text().count(" ".join(args)), 1)
+                    os.environ["PROBE"] = "2"
+                    failed = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+                    self.assertEqual((failed.returncode, failed.stderr), (2, probe))
+                    # Synchronize with the stale preflight before releasing the reader.
+                    os.environ.update(PROBE="3", STATUS="7")
+                    os.mkfifo(ready)
+                    with ready.open("r+b", buffering=0) as signal, \
+                            subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as build:
+                        try:
+                            self.assertTrue(select.select([signal], [], [], 15)[0])
+                        finally:
+                            fcntl.flock(reader, fcntl.LOCK_UN)
+                        self.assertEqual(build.communicate(timeout=15)[0], "build A B\n")
+                        self.assertEqual(build.returncode, 7)
+                # A locking error must never be treated as a warm cache.
+                before = trace.read_text()
+                broken_lock = launcher / "flock"
+                broken_lock.write_text('#!/bin/sh\nif [ "$1" = -n ]; then exit 71; fi\nexit 0\n')
+                broken_lock.chmod(0o700)
+                self.assertEqual(subprocess.run(cmd, timeout=15).returncode, 71)
+                self.assertEqual(trace.read_text(), before)
+
+    def test_regression_workers_copy_only_their_inputs(self):
         from scripts.verification import run_ci_workers as ci
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            gates, seed = root / "gate", root / "seed"
-            gates.mkdir()
+            seed = root / "seed"
             seed.mkdir()
             record = "CnLawNational/S/CivilCommercial/S001/Part001"
             source = seed / (record + ".lean")
@@ -271,9 +347,8 @@ class RegressionShardTests(unittest.TestCase):
             cache = Path(".lake/build/lib/lean")
             olean = cache / (record + ".olean")
             trace = Path(".lake/build/ir") / (record + ".c.hash")
-            shared = cache / "CnLaw/Kernel/Basic.olean"
             omitted = (cache / "CnLawNational/S/CivilCommercial/S110.olean", Path(".lake/build/bin/cnlaw-audit"))
-            for artifact in (olean, trace, shared, *omitted):
+            for artifact in (olean, trace, *omitted):
                 (root / artifact).parent.mkdir(parents=True, exist_ok=True)
                 (root / artifact).write_bytes(b"original")
             response = record.replace("/", ".") + "\nCnLawNational\nCnLawNational...escape\n"
@@ -281,16 +356,13 @@ class RegressionShardTests(unittest.TestCase):
                 ci.seed_lake(root, seed)
                 query.assert_not_called()
                 ci.seed_lake(root, seed, "national")
-                ci.copy_gate_cache(root, gates)
                 self.assertIn("--no-build", query.call_args.args[0])
                 self.assertEqual(ci.lake_inputs(root, ()), {record})
-            self.assertTrue((gates / shared).is_file())
-            for checkout in (gates, seed):
-                for artifact in (olean, trace):
-                    self.assertEqual((checkout / artifact).read_bytes(), b"original")
-                    (checkout / artifact).write_bytes(b"rebuilt")
-                    self.assertEqual((root / artifact).read_bytes(), b"original")
-                self.assertFalse(any((checkout / f).exists() for f in omitted))
+            for artifact in (olean, trace):
+                self.assertEqual((seed / artifact).read_bytes(), b"original")
+                (seed / artifact).write_bytes(b"rebuilt")
+                self.assertEqual((root / artifact).read_bytes(), b"original")
+            self.assertFalse(any((seed / f).exists() for f in omitted))
             with patch.object(ci.subprocess, "check_output", side_effect=OSError("query unavailable")):
                 self.assertFalse(ci.lake_inputs(root, ci.FAST_TARGETS))
 
@@ -402,7 +474,7 @@ class RegressionShardTests(unittest.TestCase):
                 log.write_text("")
                 result = subprocess.run(["bash", "-eo", "pipefail", "-c", stub + script],
                     env={**os.environ, "GITHUB_EVENT_NAME": event, "TRANSITION": transition,
-                         "PR_GATE_DIR": temp if warm else "", "GITHUB_SHA": "base",
+                         "CNLAW_CI_LAKE": "lake" if warm else "", "GITHUB_SHA": "base",
                          "FAIL": fail, "RUNNER_TEMP": temp, "GITHUB_STEP_SUMMARY": str(summary)},
                     capture_output=True, text=True)
                 return result.returncode, log.read_text()
